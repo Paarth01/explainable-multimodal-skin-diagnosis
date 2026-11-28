@@ -105,7 +105,9 @@ Only the fusion operator and the reliability options differ. Masking augmentatio
 
 Robustness to missing or unknown metadata is tested in P4. P3 uses clean data.
 
-**Transparency note:** a seed-0 smoke run of `attention`, `attention_relmask` and `fusion_image` (written to a temporary folder, not kept) was seen before this plan was committed. The comparisons above were already fixed in `scripts/run_fusion.py` before that smoke run and were not changed afterwards.
+**Transparency note:** a seed-0 smoke run of `attention`, `attention_relmask` and `fusion_image` (written to a temporary folder, not kept) was seen before this plan was committed. The comparisons above were already fixed in `scripts/run_fusion.py` before that smoke run.
+
+*Correction (added with the P3 results):* "not changed afterwards" no longer holds. The amendment below was written after this smoke run and before the full run. It added the decision rule and two arms, and it replaced one secondary contrast.
 
 ### P3 pre-registration amendment (2026-11-28, before the full P3 run)
 
@@ -116,6 +118,13 @@ These changes came from an adversarial review of the P3 code (3 lenses, each che
 - training is deterministic.
 
 The design gaps below were fixed before any full P3 result existed.
+
+**Disclosure:** this amendment was written after the seed-0 smoke run described in the transparency note above (seed 0: fusion_image 0.635, attention 0.629, attention_relmask 0.630 balanced accuracy). It made these changes:
+- added the intersection–union decision rule and the SESOI equivalence criterion (Holm within each metric was already in the original plan);
+- added the `gated_maskaug` and `attention_noclin` arms;
+- replaced `gated_relmask − gated` with `gated_relmask − gated_maskaug`.
+
+The new decision rule makes an "improvement" verdict harder to reach, not easier.
 
 1. **Decision rule for the primary comparisons (intersection–union).**
    - *improvement*: Holm-adjusted p < 0.05 **and** mean difference > 0 on **both** balanced accuracy and macro-F1. Holm is applied across the 3 primary comparisons within each metric.
@@ -129,8 +138,127 @@ The design gaps below were fixed before any full P3 result existed.
 4. **`attention_noclin` added.** This is attention with every clinical feature always encoded as missing and excluded by the reliability mask: same architecture, no metadata. Secondary contrasts:
    - `attention − attention_noclin` (metadata effect within the attention architecture);
    - `attention_noclin − fusion_image` (architecture effect without metadata).
-5. **Attention weights are not reported as modality importance.** The image also reaches the output through the residual path, and the weights ignore value-vector norms. Runs now also record the residual norm and the per-token contribution norms ‖W_o Σ_h a_hj v_hj‖. Both are descriptive only.
+5. **Attention weights are not reported as modality importance.** The image also reaches the output through the residual path, and the weights ignore value-vector norms. Runs now also record the residual norm and the per-token contribution norms ‖W_o [a_1j v_1j; …; a_Hj v_Hj]‖. That is, the heads are concatenated and then projected; the output bias is excluded. Both are measured on the pre-LayerNorm sum img + attn_out. Both are descriptive only.
 6. **Parameter counts** include only the components a mode actually builds.
 7. **Masking-state caveat for P4.** Masking augmentation uses `__MISSING__`, which never occurs naturally for sex or site (natural gaps are `__UNKNOWN__`). Models trained without augmentation have an untrained `__MISSING__` input. P4 must therefore evaluate `__UNKNOWN__` and `__MISSING__` degradation separately.
 8. **Reliability-mask caveat.** On clean data the reliability mask discards "unknown" values, which are label-informative here. `attention_relmask − attention_maskaug` on clean data measures that cost. It does not answer the robustness question, which belongs to P4.
 9. **Corrected t-test edge case.** An identical difference in every fold now gives p = 0 (or p = 1 when the difference is exactly 0), not NaN.
+
+## P3 — Fusion models: results (`runs/p3_fusion/`, commit `79d4aa3`)
+
+All 165 runs (11 models × 5 folds × 3 seeds) ran at clean commit `79d4aa3`. Development-pool CV only; the test split is untouched.
+
+### Performance (mean ± SD over 15 runs; fold SD in brackets)
+
+| Model | Parameters | Balanced accuracy | Macro-F1 | Macro AUROC | ECE |
+|---|---|---|---|---|---|
+| fusion_image | 107,143 | 0.624 ± 0.031 [0.032] | 0.590 ± 0.025 | 0.936 | 0.128 |
+| image_mlp (P2, reference) | 230,663 | 0.621 ± 0.026 [0.025] | 0.597 ± 0.019 | 0.936 | 0.128 |
+| fusion_clinical | 12,167 | 0.301 ± 0.039 [0.020] | 0.218 ± 0.013 | 0.740 | 0.196 |
+| concat | 135,175 | 0.645 ± 0.036 [0.037] | 0.614 ± 0.021 | 0.944 | 0.104 |
+| gated | 143,495 | 0.631 ± 0.028 [0.028] | 0.600 ± 0.022 | 0.941 | 0.112 |
+| **attention** (proposed) | 176,903 | 0.631 ± 0.027 [0.024] | 0.602 ± 0.022 | 0.932 | 0.143 |
+| attention_noclin | 176,903 | 0.619 ± 0.028 [0.028] | 0.580 ± 0.019 | 0.923 | 0.142 |
+| concat_maskaug | 135,175 | 0.641 ± 0.035 [0.034] | 0.607 ± 0.027 | 0.945 | 0.114 |
+| gated_maskaug | 143,495 | 0.636 ± 0.028 [0.026] | 0.609 ± 0.023 | 0.940 | 0.113 |
+| attention_maskaug | 176,903 | 0.630 ± 0.025 [0.016] | 0.592 ± 0.021 | 0.932 | 0.136 |
+| attention_relmask | 176,903 | 0.635 ± 0.032 [0.031] | 0.599 ± 0.025 | 0.930 | 0.128 |
+| gated_relmask | 143,495 | 0.629 ± 0.033 [0.033] | 0.597 ± 0.023 | 0.939 | 0.121 |
+
+The parameter count for image_mlp was computed with `count_parameters(MLP(256))`; P2 did not record it.
+
+### Primary comparisons (pre-registered decision rule)
+
+Each cell is the mean difference with its 95% CI and the Holm-adjusted p. The CIs use the Nadeau–Bengio corrected SE (df = 4) but are **not** adjusted for multiplicity; the decisions use the Holm-adjusted p.
+
+| Comparison | Balanced accuracy | Macro-F1 | **Decision** |
+|---|---|---|---|
+| attention − fusion_image | +0.007 [−0.025, +0.038], p = 0.67 | +0.012 [−0.029, +0.052], p = 0.78 | **inconclusive** |
+| attention − concat | −0.014 [−0.051, +0.022], p = 0.67 | −0.012 [−0.045, +0.022], p = 0.78 | **inconclusive** |
+| concat − fusion_image | +0.021 [+0.001, +0.041], p = 0.13 | +0.023 [−0.001, +0.047], p = 0.16 | **inconclusive** |
+
+Macro AUROC is descriptive only and not part of the decision rule:
+- attention − fusion_image: −0.004 [−0.014, +0.007]
+- attention − concat: −0.012 [−0.020, −0.003]
+- concat − fusion_image: +0.008 [+0.002, +0.014]
+
+### What can and cannot be concluded
+
+1. **The proposed attention fusion is not shown to improve on image-only, and it is not shown to be better than plain concatenation.**
+   - Against image-only, the CIs span −2.5 to +3.8 points (balanced accuracy) and −2.9 to +5.2 points (macro-F1). The data neither support nor exclude a meaningful gain.
+   - Against concatenation, every point estimate favours concatenation: −1.4 balanced accuracy, −1.2 macro-F1, −1.2 AUROC. Four of 5 folds favour concatenation on balanced accuracy. The CI upper limits (+0.022 on both metrics) only just exceed the 0.02 SESOI, so a meaningful advantage for attention is not formally excluded. Under the pre-registered rule this is "inconclusive", not "worse".
+   - **Per the synopsis's own commitment, this is a negative or inconclusive result and must be reported as such.**
+2. **The most consistent effect is metadata through simple concatenation**, but it does not meet the pre-registered bar.
+   - concat − fusion_image is positive in all 5 folds (balanced accuracy +0.013 to +0.037).
+   - Balanced accuracy: 95% CI [+0.001, +0.041], unadjusted p = 0.044. The CI uses the corrected SE but no multiplicity adjustment, and it just excludes 0.
+   - Macro-F1: CI [−0.001, +0.047], p = 0.053, which just includes 0.
+   - Macro AUROC is also higher (descriptive: +0.008 [+0.002, +0.014]).
+   - After Holm correction neither primary metric is significant, and the CIs are too wide to show equivalence.
+   - Summary: consistent with a small metadata benefit of about 2 points that this design cannot confirm. The likely main reason is that 5 folds give df = 4, and the corrected t-test is deliberately conservative.
+3. **Other secondary contrasts** (exploratory, uncorrected):
+   - **Metadata within the attention architecture.** attention − attention_noclin: +0.012 balanced accuracy [−0.014, +0.038] and +0.022 macro-F1 [−0.005, +0.049]; macro-F1 is positive in all 5 folds.
+   - **The attention architecture without metadata is no better, and is descriptively worse on ranking.** attention_noclin − fusion_image:
+     - −0.005 balanced accuracy [−0.016, +0.006]
+     - −0.011 macro-F1 [−0.036, +0.015]
+     - −0.013 macro AUROC [−0.017, −0.009], lower in all 5 folds
+
+     So the attention model's lower AUROC relative to image-only comes from the architecture, not from metadata.
+   - **Gated fusion.** gated − fusion_image: +0.007 balanced accuracy [−0.018, +0.032], +0.010 macro-F1 [−0.024, +0.043]; not significant.
+4. **Masking augmentation costs nothing measurable on clean data.** Every `*_maskaug − *` difference is within ±0.01 balanced accuracy, with CIs including 0.
+5. **The reliability mask shows no detectable clean-data effect, but the evidence is weak.**
+   - attention_relmask − attention_maskaug: +0.005 balanced accuracy [−0.038, +0.048]. This CI is too wide to be informative.
+   - gated_relmask − gated_maskaug: −0.007 balanced accuracy [−0.033, +0.019] and −0.012 macro-F1 [−0.027, +0.003]. Macro-F1 is lower in all 5 folds, but not significantly (uncorrected p = 0.09).
+   - The clean-data cost anticipated in amendment item 8 can be neither confirmed nor excluded. Only about 2.5% of development rows (203 of 8,005) have an unknown field, which bounds any such cost.
+   - Whether the mask helps when metadata is missing is the P4 question.
+6. **Image arm consistency.** FusionNet's image-only arm shows no detectable difference from the P2 image_mlp: +0.003 balanced accuracy [−0.019, +0.025] and −0.006 macro-F1 [−0.028, +0.015]. Equivalence within ±0.02 is not shown. The check does show that the smaller FusionNet image arm is not visibly handicapped relative to the P2 reference.
+7. **Metadata alone** reaches balanced accuracy 0.301 (FusionNet), against 0.320 for P2 logistic regression.
+8. **Per-class recall changes** (mean over runs; df and vasc have very few images per fold, so their changes are noisy):
+
+   | Comparison | akiec | bcc | bkl | df | mel | nv | vasc |
+   |---|---|---|---|---|---|---|---|
+   | attention − fusion_image | +0.008 | −0.014 | +0.018 | +0.037 | −0.001 | +0.014 | −0.015 |
+   | attention − concat | −0.045 | −0.011 | +0.006 | −0.011 | −0.009 | −0.007 | −0.024 |
+   | concat − fusion_image | +0.053 | −0.003 | +0.011 | +0.048 | +0.008 | +0.021 | +0.009 |
+
+   Melanoma recall is essentially unchanged by either fusion method.
+9. **Pooled out-of-fold results, seed 0** (lesion-grouped 95% CI):
+
+   | Model | Balanced accuracy | Macro-F1 |
+   |---|---|---|
+   | fusion_image | 0.628 [0.601, 0.656] | 0.595 [0.570, 0.617] |
+   | fusion_clinical | 0.300 [0.275, 0.326] | 0.224 [0.209, 0.238] |
+   | concat | 0.639 [0.609, 0.665] | 0.599 [0.573, 0.622] |
+   | gated | 0.635 [0.608, 0.663] | 0.598 [0.572, 0.621] |
+   | attention | 0.629 [0.600, 0.657] | 0.597 [0.571, 0.619] |
+   | attention_noclin | 0.620 [0.592, 0.647] | 0.584 [0.560, 0.606] |
+   | concat_maskaug | 0.636 [0.608, 0.664] | 0.612 [0.585, 0.634] |
+   | gated_maskaug | 0.641 [0.614, 0.667] | 0.602 [0.578, 0.623] |
+   | attention_maskaug | 0.621 [0.593, 0.647] | 0.581 [0.556, 0.603] |
+   | attention_relmask | 0.630 [0.602, 0.659] | 0.588 [0.562, 0.611] |
+   | gated_relmask | 0.640 [0.613, 0.668] | 0.602 [0.577, 0.625] |
+
+### Attention diagnostics (descriptive, not importance)
+
+- **Weights and contributions point in different directions.**
+  - Mean attention weights of the image query over [image, age, sex, site]: 0.23 / 0.33 / 0.17 / 0.28.
+  - Contribution norms tell a different story. The image enters the fused vector through the residual (mean norm 15.9) plus its own attention term (8.7), while age, sex and site add 3.9, 1.1 and 1.7.
+  - Reading the weights as "the model relies on age and site more than on the image" would be wrong.
+- **Weights by true class** (descriptive): nv attends most to age (0.38), df to site (0.45), vasc to the image token (0.55).
+- Mean image-token weight is 0.23 (attention), 0.32 (attention_maskaug) and 0.45 (attention_relmask), all descriptive. Masking augmentation alone already moves weight towards the image token, and the reliability mask moves it further. attention_noclin puts all weight on the image, as designed.
+
+### Status of the synopsis hypothesis H1
+
+Not supported by this experiment.
+
+**Setting:** cached frozen DINOv2 ViT-B/14 CLS features at 224 px; CPU-only training of small heads; lesion-grouped (not patient-grouped) 5-fold CV of the HAM10000 development pool. The test set has not been used.
+
+**What was found:**
+- Attention-based fusion showed no confirmed improvement over image-only, and none over concatenation.
+- For attention − image-only, the 95% CIs (balanced accuracy −2.5 to +3.8 points; macro-F1 −2.9 to +5.2 points) exclude neither a small loss nor a gain of about 4–5 points.
+- The study can neither confirm nor exclude a gain at or above the 2-point SESOI.
+
+**Still to run:** the ResNet50 / EfficientNet-B0 backbone comparison (synopsis Objective 6) and the missing-metadata robustness experiment (P4).
+
+### Run note
+
+The console log of the run (not stored under `runs/p3_fusion/`) contained one PyTorch `UserWarning` from `attention_contributions`: the output-projection bias norm was converted to a float while still requiring grad. It does not affect any value. It was fixed after these results in commit `3a7eff9`.
