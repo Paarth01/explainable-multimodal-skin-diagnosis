@@ -50,18 +50,26 @@ def attention_summary(model: FusionNet, split) -> dict:
     }
 
 
+def fit_member(fd, seed: int, mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool):
+    """Train one FusionNet on fold.train with early stopping on fold.inner; return (model, info).
+
+    This is the single training path for P3, P3b, P4 and the P5 test members.
+    """
+    def make():
+        return FusionNet(fd.train.clin_names, mode, reliability_mask=reliability_mask, mask_p=mask_p,
+                         age_fill=fd.age_fill, clinical_off=clinical_off, d=D, heads=HEADS,
+                         img_dim=fd.train.x_img.shape[1])
+    return train_classifier(make, (fd.train.x_img, fd.train.x_clin), fd.train.y,
+                            (fd.inner.x_img, fd.inner.x_clin), fd.inner.y, seed=seed, **RECIPE)
+
+
 def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool, extra=None):
     """fit_predict for run_cv: train a FusionNet on fold.train, early-stop on fold.inner, predict fold.outer.
 
     ``extra(model, fd) -> dict`` (optional) adds evaluation-only results to the run info (P4).
     """
     def fit_predict(fd, seed):
-        def make():
-            return FusionNet(fd.train.clin_names, mode, reliability_mask=reliability_mask, mask_p=mask_p,
-                             age_fill=fd.age_fill, clinical_off=clinical_off, d=D, heads=HEADS,
-                             img_dim=fd.train.x_img.shape[1])
-        model, info = train_classifier(make, (fd.train.x_img, fd.train.x_clin), fd.train.y,
-                                       (fd.inner.x_img, fd.inner.x_clin), fd.inner.y, seed=seed, **RECIPE)
+        model, info = fit_member(fd, seed, mode, reliability_mask, mask_p, clinical_off)
         info["parameters"] = count_parameters(model)
         info["age_fill"] = fd.age_fill
         if mode == "attention":

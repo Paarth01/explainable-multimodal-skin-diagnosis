@@ -174,7 +174,7 @@ Any other analysis is *post hoc* and labelled as such.
 
 ## 12. Cost
 
-- **Models to rebuild:** 13 arms × 15 members (8 metadata-using DINOv2 arms, dinov2/fusion_image, fusion_clinical, and two CNN image-only arms), plus integrity-gate re-scoring.
+- **Models to rebuild:** 12 arms × 15 members = 180 members (8 metadata-using DINOv2 arms, dinov2/fusion_image, fusion_clinical, and two CNN image-only arms), plus integrity-gate re-scoring.
 - **Time:** about 75–90 minutes on this CPU.
 - **Feature extraction:** none.
 
