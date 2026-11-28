@@ -501,3 +501,150 @@ The primary family is **not** changed.
    - A seed-0 smoke run of `concat`.
 
    The primary comparisons and decision rule were already fixed in `7a67f5e`. This amendment changes only documentation, mask seeding (common random numbers) and the added exploratory contrasts, none of which alter the primary contrasts' definitions.
+
+
+## P4 — Robustness: results (`runs/p4_robustness/`, commit `06e53c1`)
+
+All 120 runs (8 arms × 5 folds × 3 seeds) ran at clean commit `06e53c1`, with no warnings. **Every arm reproduces its P3 clean predictions exactly** (maximum probability difference 0.0 for all 8 arms). Each run was evaluated on 19 degradation conditions. Development-pool CV only; the test split is untouched. The image-only reference is P3 `fusion_image`: clean balanced accuracy 0.624, macro-F1 0.590.
+
+### Primary comparisons (H2; pre-registered rule; Holm across the 3 states within each metric)
+
+Each cell is the mean difference with its 95% CI (corrected SE, df = 4, not adjusted for multiplicity) and the Holm-adjusted p.
+
+| Comparison at 100% joint degradation | Balanced accuracy | Macro-F1 | Decision |
+|---|---|---|---|
+| attention_relmask − attention_maskaug, missing | -0.004 [-0.069, +0.060], Holm p = 1.00 | +0.005 [-0.040, +0.049], Holm p = 1.00 | **inconclusive** |
+| attention_relmask − attention_maskaug, unknown | +0.034 [-0.044, +0.112], Holm p = 0.87 | +0.008 [-0.054, +0.070], Holm p = 1.00 | **inconclusive** |
+| attention_relmask − attention_maskaug, unseen | -0.007 [-0.069, +0.055], Holm p = 1.00 | +0.004 [-0.037, +0.045], Holm p = 1.00 | **inconclusive** |
+
+### Degradation curves: balanced accuracy (mean over 15 runs; joint MCAR degradation of age, sex and site)
+
+| Arm | Clean | missing 25 / 50 / 75 / 100% | unknown 25 / 50 / 75 / 100% | unseen 25 / 50 / 75 / 100% |
+|---|---|---|---|---|
+| concat | 0.645 | 0.635 / 0.625 / 0.615 / 0.604 | 0.613 / 0.583 / 0.548 / 0.508 | 0.635 / 0.626 / 0.616 / 0.606 |
+| gated | 0.631 | 0.627 / 0.623 / 0.620 / 0.614 | 0.620 / 0.608 / 0.594 / 0.576 | 0.626 / 0.622 / 0.619 / 0.613 |
+| attention | 0.631 | 0.624 / 0.618 / 0.616 / 0.611 | 0.608 / 0.586 / 0.563 / 0.537 | 0.626 / 0.622 / 0.620 / 0.616 |
+| concat_maskaug | 0.641 | 0.637 / 0.632 / 0.631 / 0.625 | 0.620 / 0.603 / 0.584 / 0.562 | 0.636 / 0.630 / 0.628 / 0.624 |
+| gated_maskaug | 0.636 | 0.631 / 0.628 / 0.626 / 0.626 | 0.624 / 0.613 / 0.603 / 0.593 | 0.631 / 0.628 / 0.625 / 0.624 |
+| attention_maskaug | 0.630 | 0.626 / 0.624 / 0.622 / 0.619 | 0.618 / 0.606 / 0.594 / 0.581 | 0.628 / 0.625 / 0.624 / 0.622 |
+| attention_relmask | 0.635 | 0.633 / 0.629 / 0.624 / 0.615 | 0.633 / 0.629 / 0.624 / 0.615 | 0.633 / 0.629 / 0.624 / 0.615 |
+| gated_relmask | 0.629 | 0.629 / 0.626 / 0.624 / 0.621 | 0.629 / 0.626 / 0.624 / 0.621 | 0.629 / 0.626 / 0.624 / 0.621 |
+
+Macro-F1 at 100% joint degradation:
+
+| Arm | Clean | missing 100% | unknown 100% | unseen 100% |
+|---|---|---|---|---|
+| concat | 0.614 | 0.576 | 0.528 | 0.575 |
+| gated | 0.600 | 0.579 | 0.576 | 0.577 |
+| attention | 0.602 | 0.564 | 0.538 | 0.563 |
+| concat_maskaug | 0.607 | 0.582 | 0.575 | 0.584 |
+| gated_maskaug | 0.609 | 0.590 | 0.587 | 0.589 |
+| attention_maskaug | 0.592 | 0.570 | 0.567 | 0.571 |
+| attention_relmask | 0.599 | 0.575 | 0.575 | 0.575 |
+| gated_relmask | 0.597 | 0.585 | 0.585 | 0.585 |
+
+### Graceful degradation: each arm at 100% minus image-only (clean), balanced accuracy
+
+Each cell is the mean difference with its 95% CI. "NI" means non-inferior on both balanced accuracy and macro-F1 (CI lower bound > −0.02); "NI bal only" means balanced accuracy only. These labels are descriptive and low-power.
+
+| Arm at 100% minus fusion_image (clean) | missing | unknown | unseen |
+|---|---|---|---|
+| concat | -0.020 [-0.037, -0.003] | -0.116 [-0.193, -0.040] | -0.018 [-0.033, -0.002] |
+| gated | -0.010 [-0.041, +0.021] | -0.048 [-0.087, -0.009] | -0.012 [-0.044, +0.021] |
+| attention | -0.013 [-0.052, +0.025] | -0.087 [-0.190, +0.016] | -0.009 [-0.048, +0.030] |
+| concat_maskaug | +0.001 [-0.018, +0.020] NI bal only | -0.062 [-0.110, -0.014] | -0.000 [-0.019, +0.018] NI bal only |
+| gated_maskaug | +0.002 [-0.017, +0.021] NI | -0.032 [-0.074, +0.011] | -0.000 [-0.017, +0.016] NI |
+| attention_maskaug | -0.005 [-0.058, +0.048] | -0.043 [-0.118, +0.031] | -0.002 [-0.049, +0.045] |
+| attention_relmask | -0.009 [-0.045, +0.027] | -0.009 [-0.045, +0.027] | -0.009 [-0.045, +0.027] |
+| gated_relmask | -0.003 [-0.012, +0.007] NI | -0.003 [-0.012, +0.007] NI | -0.003 [-0.012, +0.007] NI |
+
+### Per-class recall at 100% joint degradation (mean over 15 runs)
+
+| Arm | mel recall: clean / missing / unknown / unseen | nv recall: clean / missing / unknown / unseen | akiec recall: clean / missing / unknown / unseen |
+|---|---|---|---|
+| concat | 0.58 / 0.55 / 0.23 / 0.56 | 0.85 / 0.84 / 0.94 / 0.83 | 0.53 / 0.45 / 0.26 / 0.46 |
+| gated | 0.56 / 0.56 / 0.38 / 0.55 | 0.86 / 0.84 / 0.91 / 0.84 | 0.50 / 0.44 / 0.35 / 0.43 |
+| attention | 0.57 / 0.58 / 0.31 / 0.58 | 0.85 / 0.80 / 0.90 / 0.79 | 0.49 / 0.45 / 0.31 / 0.49 |
+| concat_maskaug | 0.57 / 0.57 / 0.30 / 0.57 | 0.86 / 0.82 / 0.92 / 0.83 | 0.52 / 0.50 / 0.32 / 0.51 |
+| gated_maskaug | 0.60 / 0.59 / 0.44 / 0.57 | 0.85 / 0.83 / 0.89 / 0.83 | 0.51 / 0.48 / 0.39 / 0.47 |
+| attention_maskaug | 0.59 / 0.58 / 0.39 / 0.59 | 0.83 / 0.79 / 0.87 / 0.79 | 0.51 / 0.52 / 0.39 / 0.52 |
+| attention_relmask | 0.55 / 0.50 / 0.50 / 0.50 | 0.84 / 0.84 / 0.84 / 0.84 | 0.53 / 0.51 / 0.51 / 0.51 |
+| gated_relmask | 0.58 / 0.55 / 0.55 / 0.55 | 0.85 / 0.84 / 0.84 / 0.84 | 0.51 / 0.48 / 0.48 / 0.48 |
+
+### Single-feature degradation at 100% (balanced accuracy)
+
+| Arm | age 100% | sex 100%: missing / unknown / unseen | site 100%: missing / unknown / unseen |
+|---|---|---|---|
+| concat | 0.632 | 0.645 / 0.633 / 0.646 | 0.617 / 0.559 / 0.619 |
+| gated | 0.621 | 0.630 / 0.620 / 0.627 | 0.626 / 0.615 / 0.628 |
+| attention | 0.620 | 0.632 / 0.616 / 0.633 | 0.613 / 0.572 / 0.620 |
+| concat_maskaug | 0.635 | 0.643 / 0.628 / 0.643 | 0.633 / 0.589 / 0.627 |
+| gated_maskaug | 0.631 | 0.631 / 0.621 / 0.631 | 0.628 / 0.612 / 0.630 |
+| attention_maskaug | 0.627 | 0.629 / 0.616 / 0.632 | 0.624 / 0.604 / 0.624 |
+| attention_relmask | 0.632 | 0.634 / 0.634 / 0.634 | 0.630 / 0.630 / 0.630 |
+| gated_relmask | 0.628 | 0.633 / 0.633 / 0.633 | 0.627 / 0.627 / 0.627 |
+
+### Other secondary contrasts (exploratory, uncorrected)
+
+| Contrast | Balanced accuracy | Macro-F1 | Folds > 0 (bal / F1) |
+|---|---|---|---|
+| gated_relmask@joint100_missing − gated_maskaug@joint100_missing | -0.004 [-0.018, +0.009], p = 0.40 | -0.005 [-0.016, +0.006], p = 0.28 | 1 / 1 |
+| gated_relmask@joint100_unknown − gated_maskaug@joint100_unknown | +0.029 [-0.012, +0.070], p = 0.12 | -0.002 [-0.029, +0.025], p = 0.85 | 5 / 1 |
+| gated_relmask@joint100_unseen − gated_maskaug@joint100_unseen | -0.002 [-0.015, +0.011], p = 0.65 | -0.004 [-0.018, +0.010], p = 0.45 | 2 / 1 |
+| attention_relmask@joint50_missing − attention_maskaug@joint50_missing | +0.005 [-0.043, +0.053], p = 0.77 | +0.008 [-0.031, +0.046], p = 0.60 | 3 / 3 |
+| attention_relmask@joint50_unknown − attention_maskaug@joint50_unknown | +0.023 [-0.036, +0.083], p = 0.34 | +0.008 [-0.043, +0.058], p = 0.70 | 3 / 3 |
+| attention_relmask@joint50_unseen − attention_maskaug@joint50_unseen | +0.004 [-0.042, +0.050], p = 0.83 | +0.008 [-0.027, +0.043], p = 0.57 | 3 / 3 |
+
+### What can and cannot be concluded
+
+1. **H2 (reliability conditioning helps beyond masking augmentation) is not confirmed.** All three pre-registered primary comparisons are "inconclusive". At 100% degradation every flag is 0, so these contrasts test the reliability mask's *fallback*, not conditioning (amendment items 2 and 5). Conditioning was probed only by the exploratory 50% contrasts.
+   - The point estimates are −0.004 (missing), +0.034 (unknown) and −0.007 (unseen) balanced accuracy.
+   - The CIs are very wide, about ±0.06 to ±0.08, because the attention arms vary a lot across folds once metadata is degraded. Even large differences can be neither confirmed nor excluded.
+   - The exploratory 50% attention contrasts are also inconclusive.
+   - The exploratory gated pair is more precise. Under missing and unseen, its 95% CIs lie within ±0.02 on both balanced accuracy and macro-F1, i.e. descriptively "equivalent" by the P3 rule (uncorrected). Under unknown it is inconclusive (+0.029 [−0.012, +0.070]).
+2. **The main robustness finding is a failure mode, not an accuracy gain** (descriptive and exploratory).
+   - **The failure.** Every model that does not exclude unreliable inputs degrades most when metadata arrives as **"unknown"**. For the three arms trained without augmentation (concat, gated, attention), at 100%:
+     - Balanced accuracy falls by 5.5 (gated) to 13.7 (concat) points below clean.
+     - **Melanoma recall drops** from 0.56–0.58 to 0.23–0.38, while nv recall rises to 0.90–0.94.
+     - This is consistent with the amendment's caveat. That caveat was written before the full run, but after the seed-0 preliminary estimates disclosed in amendment item 6, which already showed an "unknown" drop.
+     - Naturally "unknown" records in the development pool are almost all nv or bkl (sex: 47 of 47; site: 175 of 186).
+     - Relative to "missing", the "unknown" state raises nv and bkl recall and lowers mel, akiec, bcc and df recall in all six non-relmask arms; vasc is mixed.
+     - This fits a learned "unknown ⇒ nv/bkl" association, though the mechanism was not tested directly.
+     - For concat and attention, localisation carries most of the effect (concat: site "unknown" 0.559 against site "missing" 0.617).
+     - For gated, no single feature dominates: site "unknown" alone costs 1.6 of its 5.5-point joint drop, sex "unknown" 1.1 and age 1.0.
+   - **Masking augmentation only softens it.** It trains only on `__MISSING__`. At 100% "unknown", the maskaug arms reach 0.562–0.593 (4.4 to 7.9 points below clean) with melanoma recall 0.30–0.44.
+   - **Reliability masking removes the state-specific drop by construction.** Unknown, missing and unseen are all flag 0 and excluded, so each relmask arm behaves identically in every state.
+   - **It does not avoid the melanoma-recall cost of losing metadata.** At 100%:
+     - attention_relmask's melanoma recall is 0.50 (clean 0.55; image-only 0.58). That is the lowest of any arm under missing or unseen; the other arms are at 0.55–0.59.
+     - gated_relmask's melanoma recall is 0.55 (clean 0.58).
+   - **The pre-registered test does not confirm a difference in this state.**
+     - The pre-registered attention contrast gives +0.034 [−0.044, +0.112] (Holm p = 0.87), positive in 4 of 5 folds.
+     - The exploratory gated pair gives +0.029 [−0.012, +0.070] (uncorrected p = 0.12), positive in 5 of 5 folds.
+     - Neither shows the advantage on macro-F1: attention +0.008 [−0.054, +0.070]; gated −0.002 [−0.029, +0.025].
+   - **Practical implication** (exploratory): if this kind of fusion model were deployed and an intake system recorded "unknown" instead of leaving a field blank, melanoma sensitivity could fall sharply. That is the clinically worst direction. Unreliable metadata should be excluded (reliability masking) or recoded as missing before inference.
+3. **Graceful degradation (H3)** (descriptive and exploratory):
+   - **gated_relmask** stays within about 0.3 points of the image-only model at 100% degradation in every state: −0.003 [−0.012, +0.007], labelled non-inferior on both metrics. This is expected from its exact image-only fallback.
+   - **gated_maskaug** is non-inferior for missing and unseen, but not for unknown.
+   - **attention_relmask** loses 0.009 [−0.045, +0.027], with a CI too wide to label.
+   - **Without augmentation, concat with all metadata missing scored below image-only in all 5 folds:**
+     - balanced accuracy −0.020 [−0.037, −0.003] (uncorrected p = 0.03; exploratory);
+     - macro-F1 −0.015 [−0.031, +0.002].
+
+     A fusion model trained without masking augmentation, whose `__MISSING__` sex and site inputs are therefore untrained, can do slightly worse than image-only when metadata is absent.
+4. **Missing and unseen states cause mild, similar degradation for every model**, about 0.8 to 4.1 points below clean at 100%.
+   - Unseen behaves like missing even for models whose `__UNSEEN__` input was never trained.
+   - No detectable advantage of reliability masking over masking augmentation in these states.
+5. **Age and sex matter little individually.** Degrading either alone changes balanced accuracy by at most about 1.5 points.
+
+### Caveats
+
+- The degradation is synthetic MCAR. Real-world missingness may depend on the patient or the site (missing not at random).
+- Injecting "unknown" into every class is a worst-case stress test of a dataset-specific shortcut, not an estimate of real-world frequency.
+- Everything except the three primary comparisons is exploratory and uncorrected, with many tests.
+- Development-pool CV only; lesion-grouped, not patient-grouped.
+
+### Status after P4
+
+- **H2:** not confirmed; inconclusive in all three pre-registered states. At 100% degradation these contrasts test the fallback, not conditioning, and the exploratory 50% conditioning contrasts are also inconclusive.
+- **Robustness:** reliability masking gives predictable, state-invariant behaviour and prevents the "unknown"-state collapse seen in every other model. That comes at the cost of lower melanoma recall for attention_relmask (0.50, against 0.58 for image-only). gated_relmask degrades to image-only performance at 100% missing metadata. These are descriptive findings, not confirmatory tests.
+- **Still to run:** the single, final test-set evaluation (P5).
