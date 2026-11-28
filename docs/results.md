@@ -321,3 +321,117 @@ An adversarial review of the P3b code (3 lenses, each checked by a skeptic) foun
 5. **Provenance safeguards.**
    - `compare()` now refuses to pair results produced with different fold files, and records the fold hash.
    - The runner verifies each backbone's embeddings against their manifest SHA-256 before training, and records model revision, weight hash and extraction commit in every `results.json`.
+
+
+## P3b — CNN backbones: results (`runs/p3b_backbones/`, commit `c33ee96`)
+
+All 90 CNN runs (2 backbones × 3 arms × 5 folds × 3 seeds) ran at clean commit `c33ee96`, with no warnings. The DINOv2 arms are the P3 runs (commit `79d4aa3`). Every comparison checks that both sides used the same fold file. Development-pool CV only; the test split is untouched.
+
+**Scope:** all backbones are frozen feature extractors with the identical FusionNet head and recipe. These are not fine-tuned CNNs.
+
+### Performance (mean ± SD over 15 runs; fold SD in brackets)
+
+| Backbone / arm | Parameters | Balanced accuracy | Macro-F1 | Macro AUROC | ECE |
+|---|---|---|---|---|---|
+| dinov2/fusion_image | 107,143 | 0.624 ± 0.031 [0.032] | 0.590 ± 0.025 | 0.936 | 0.128 |
+| dinov2/concat | 135,175 | 0.645 ± 0.036 [0.037] | 0.614 ± 0.021 | 0.944 | 0.104 |
+| dinov2/attention | 176,903 | 0.631 ± 0.027 [0.024] | 0.602 ± 0.022 | 0.932 | 0.143 |
+| resnet50/fusion_image | 270,983 | 0.530 ± 0.035 [0.034] | 0.503 ± 0.024 | 0.887 | 0.144 |
+| resnet50/concat | 299,015 | 0.543 ± 0.043 [0.042] | 0.528 ± 0.027 | 0.907 | 0.132 |
+| resnet50/attention | 340,743 | 0.521 ± 0.034 [0.029] | 0.498 ± 0.020 | 0.896 | 0.176 |
+| efficientnet_b0/fusion_image | 172,679 | 0.540 ± 0.031 [0.030] | 0.517 ± 0.026 | 0.908 | 0.144 |
+| efficientnet_b0/concat | 200,711 | 0.565 ± 0.048 [0.047] | 0.543 ± 0.037 | 0.922 | 0.138 |
+| efficientnet_b0/attention | 242,439 | 0.562 ± 0.044 [0.046] | 0.535 ± 0.032 | 0.913 | 0.156 |
+
+### Primary comparisons (pre-registered: synopsis Objective 6; Holm across the 2 comparisons within each metric)
+
+Each cell is the mean difference with its 95% CI (corrected SE, df = 4, not adjusted for multiplicity) and the Holm-adjusted p.
+
+| Primary comparison | Balanced accuracy | Macro-F1 | Decision |
+|---|---|---|---|
+| dinov2/attention − resnet50/fusion_image | +0.100 [+0.043, +0.158], Holm p = 0.008 | +0.099 [+0.041, +0.157], Holm p = 0.010 | **improvement** |
+| dinov2/attention − efficientnet_b0/fusion_image | +0.090 [+0.062, +0.118], Holm p = 0.002 | +0.085 [+0.043, +0.127], Holm p = 0.010 | **improvement** |
+
+AUROC (descriptive): dinov2/attention − resnet50/fusion_image: +0.045 [+0.028, +0.063], p = 0.002; dinov2/attention − efficientnet_b0/fusion_image: +0.024 [-0.000, +0.049], p = 0.051.
+
+Mean per-class recall change for the primary comparisons:
+
+| Primary comparison | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| dinov2/attention − resnet50/fusion_image | +0.038 | +0.154 | +0.098 | +0.207 | +0.096 | +0.021 | +0.088 |
+| dinov2/attention − efficientnet_b0/fusion_image | -0.009 | +0.149 | +0.047 | +0.259 | +0.067 | +0.012 | +0.106 |
+
+### Decomposition and cross-backbone consistency (secondary, exploratory, uncorrected)
+
+Each cell is the mean difference with its 95% CI and unadjusted p. The last column counts the folds (of 5) in which the difference is positive.
+
+| Secondary contrast | Balanced accuracy | Macro-F1 | Macro AUROC | Folds > 0 (bal / F1 / AUROC) |
+|---|---|---|---|---|
+| dinov2/fusion_image − resnet50/fusion_image | +0.094 [+0.061, +0.127], p = 0.001 | +0.087 [+0.063, +0.112], p = 0.001 | +0.049 [+0.030, +0.067], p = 0.002 | 5 / 5 / 5 |
+| dinov2/fusion_image − efficientnet_b0/fusion_image | +0.084 [+0.049, +0.118], p = 0.003 | +0.073 [+0.042, +0.105], p = 0.003 | +0.028 [+0.003, +0.053], p = 0.034 | 5 / 5 / 5 |
+| resnet50/fusion_image − efficientnet_b0/fusion_image | -0.010 [-0.061, +0.041], p = 0.617 | -0.014 [-0.052, +0.023], p = 0.354 | -0.021 [-0.033, -0.009], p = 0.009 | 3 / 2 / 0 |
+| dinov2/attention − dinov2/fusion_image | +0.007 [-0.025, +0.038], p = 0.598 | +0.012 [-0.029, +0.052], p = 0.477 | -0.004 [-0.014, +0.007], p = 0.416 | 3 / 4 / 1 |
+| resnet50/attention − resnet50/fusion_image | -0.010 [-0.048, +0.029], p = 0.531 | -0.005 [-0.033, +0.024], p = 0.673 | +0.009 [-0.008, +0.027], p = 0.214 | 1 / 1 / 4 |
+| resnet50/concat − resnet50/fusion_image | +0.012 [-0.030, +0.054], p = 0.467 | +0.025 [-0.012, +0.061], p = 0.133 | +0.020 [+0.013, +0.027], p = 0.001 | 4 / 4 / 5 |
+| resnet50/attention − resnet50/concat | -0.022 [-0.058, +0.015], p = 0.174 | -0.029 [-0.055, -0.004], p = 0.033 | -0.011 [-0.026, +0.005], p = 0.126 | 1 / 0 / 0 |
+| efficientnet_b0/attention − efficientnet_b0/fusion_image | +0.022 [-0.014, +0.058], p = 0.169 | +0.017 [-0.007, +0.042], p = 0.123 | +0.006 [-0.010, +0.021], p = 0.364 | 5 / 5 / 4 |
+| efficientnet_b0/concat − efficientnet_b0/fusion_image | +0.025 [-0.015, +0.065], p = 0.162 | +0.026 [-0.001, +0.053], p = 0.055 | +0.014 [+0.009, +0.019], p = 0.001 | 5 / 5 / 5 |
+| efficientnet_b0/attention − efficientnet_b0/concat | -0.003 [-0.033, +0.028], p = 0.817 | -0.008 [-0.035, +0.018], p = 0.430 | -0.008 [-0.019, +0.002], p = 0.083 | 2 / 2 / 0 |
+| dinov2/attention − resnet50/attention | +0.110 [+0.072, +0.148], p = 0.001 | +0.104 [+0.058, +0.149], p = 0.003 | +0.036 [+0.026, +0.046], p < 0.001 | 5 / 5 / 5 |
+| dinov2/concat − resnet50/concat | +0.102 [+0.042, +0.163], p = 0.009 | +0.086 [+0.043, +0.128], p = 0.005 | +0.037 [+0.022, +0.051], p = 0.002 | 5 / 5 / 5 |
+| dinov2/attention − efficientnet_b0/attention | +0.068 [+0.007, +0.129], p = 0.036 | +0.067 [+0.007, +0.128], p = 0.036 | +0.019 [-0.004, +0.041], p = 0.079 | 5 / 5 / 5 |
+| dinov2/concat − efficientnet_b0/concat | +0.080 [+0.026, +0.134], p = 0.014 | +0.070 [+0.007, +0.133], p = 0.036 | +0.022 [-0.002, +0.046], p = 0.061 | 5 / 5 / 5 |
+
+Pooled out-of-fold results, seed 0, with lesion-grouped 95% CI:
+
+| Model (pooled OOF, seed 0) | Balanced accuracy | Macro-F1 |
+|---|---|---|
+| dinov2/fusion_image | 0.628 [0.601, 0.656] | 0.595 [0.570, 0.617] |
+| dinov2/concat | 0.639 [0.609, 0.665] | 0.599 [0.573, 0.622] |
+| dinov2/attention | 0.629 [0.600, 0.657] | 0.597 [0.571, 0.619] |
+| resnet50/fusion_image | 0.520 [0.493, 0.545] | 0.499 [0.473, 0.520] |
+| resnet50/concat | 0.558 [0.530, 0.586] | 0.534 [0.508, 0.556] |
+| resnet50/attention | 0.512 [0.486, 0.538] | 0.504 [0.479, 0.528] |
+| efficientnet_b0/fusion_image | 0.538 [0.513, 0.563] | 0.517 [0.494, 0.539] |
+| efficientnet_b0/concat | 0.565 [0.537, 0.591] | 0.539 [0.514, 0.563] |
+| efficientnet_b0/attention | 0.568 [0.543, 0.595] | 0.534 [0.511, 0.557] |
+
+### What can and cannot be concluded
+
+1. **Objective 6 is met on development-pool CV, and both pre-registered primary comparisons are "improvement".**
+   - The proposed system (frozen DINOv2 + metadata + attention fusion) beats the frozen ImageNet ResNet-50 and EfficientNet-B0 image-only baselines, trained with the identical head and recipe.
+   - The gains are +0.100 and +0.090 balanced accuracy, and +0.099 and +0.085 macro-F1, in all 5 folds.
+   - The largest per-class gains are for df and bcc in both comparisons. Third is bkl against ResNet-50 (+0.098, closely followed by mel +0.096 and vasc +0.088) and vasc against EfficientNet-B0 (+0.106). df (18 images per fold) and vasc (22–23) are small classes, so their changes are noisy.
+   - Melanoma recall improves by +0.096 and +0.067. akiec changes by +0.038 and −0.009, and nv changes least (+0.021 and +0.012).
+2. **That improvement is mainly a backbone effect, not an attention-fusion effect.** At fold level each primary difference splits exactly into a backbone term and a fusion term:
+   - The backbone term, DINOv2 image-only minus CNN image-only, is +0.094 (vs ResNet-50) and +0.084 (vs EfficientNet-B0) balanced accuracy, in all 5 folds. That is about 93% of each primary point estimate.
+   - The fusion term, DINOv2 attention minus DINOv2 image-only, is +0.007 [−0.025, +0.038], as reported in P3. It cannot be distinguished from 0, but a modest fusion contribution is not excluded either.
+   - Splitting the other way, like-for-like (DINOv2 attention minus CNN attention), the backbone term is about 110% (ResNet-50) and 76% (EfficientNet-B0) of the primary estimate. The attribution therefore depends on the reference path, but the backbone dominates in every version.
+   - **The P3b "improvement" therefore does not support H1.** As pre-registered, it is a system-level result.
+3. **The backbone advantage is a frozen-feature observation.**
+   - DINOv2 ViT-B/14 (86.6 M backbone parameters, self-supervised on LVD-142M) gives clearly better frozen features for this task than ResNet-50 (23.5 M) or EfficientNet-B0 (4.0 M) trained on ImageNet-1k: +0.07 to +0.11 balanced accuracy for every fusion arm, like-for-like.
+   - Backbone size and pretraining data differ, so this compares off-the-shelf frozen backbones; it does not isolate any single design factor.
+   - Fine-tuned CNNs were not run (CPU-only) and are commonly much stronger than frozen probes.
+   - ResNet-50 and EfficientNet-B0 show no detectable difference in balanced accuracy (−0.010 [−0.061, +0.041], 3/5 folds). The CI is far too wide to show equivalence. EfficientNet-B0 ranks better (AUROC +0.021 [+0.009, +0.033], higher in all 5 folds; exploratory, uncorrected).
+4. **The P3 fusion pattern is directionally consistent across the three frozen backbones, except for attention versus image-only.**
+   - These are exploratory checks: 42 uncorrected tests in the P3b secondary family. The DINOv2 row is P3 itself, and all backbones share the same images, labels, folds, seeds and metadata. So this shows robustness to the choice of frozen feature extractor; it is not an independent replication of an effect P3 did not confirm.
+   - *Concatenation versus image-only.*
+     - Balanced accuracy: +0.021 (DINOv2), +0.012 (ResNet-50), +0.025 (EfficientNet-B0), positive in 5, 4 and 5 of 5 folds. Only DINOv2's CI (not adjusted for multiplicity) just excludes 0: [+0.001, +0.041], p = 0.044, not significant after Holm in P3 (p = 0.13). The ResNet-50 [−0.030, +0.054] and EfficientNet-B0 [−0.015, +0.065] CIs include 0.
+     - Macro AUROC improves on every backbone with the CI excluding 0: +0.008, +0.020 and +0.014, each positive in all 5 folds.
+     - The direction is consistent with a small metadata benefit through simple concatenation.
+   - *Attention versus image-only.* Inconsistent across backbones:
+     - DINOv2: +0.007 (3/5 folds).
+     - ResNet-50: −0.010 (1/5).
+     - EfficientNet-B0: +0.022 [−0.014, +0.058], positive in 5/5 folds on both balanced accuracy and macro-F1 (macro-F1 +0.017 [−0.007, +0.042]). This point estimate exceeds the 0.02 SESOI, but it is exploratory, uncorrected and not significant (p = 0.17).
+   - *Attention versus concatenation.* Never ahead on balanced accuracy: −0.014 (DINOv2), −0.022 (ResNet-50), −0.003 (EfficientNet-B0). On macro-F1 it is −0.012, −0.029 [−0.055, −0.004] and −0.008.
+   - **The proposed attention fusion is not shown to add anything over concatenation on any backbone.**
+5. **Calibration** (descriptive): the attention arm has the highest ECE on every backbone (0.143 / 0.176 / 0.156), against 0.104 / 0.132 / 0.138 for concatenation.
+
+### Status after P3b
+
+- **H1:** still not supported.
+  - The pre-registered test (DINOv2, P3) was inconclusive.
+  - Exploratory, uncorrected checks on the two CNN backbones are mixed: ResNet-50 −0.010; EfficientNet-B0 +0.022 [−0.014, +0.058], 5/5 folds.
+  - The evidence does not exclude a gain at or above the 2-point SESOI.
+- **Objective 6** (CNN baselines under identical settings): completed with frozen-feature probes. The proposed system beats them on development-pool CV, and the gain comes mainly from the DINOv2 backbone.
+- **Still to run:** the missing-metadata robustness experiment (P4) and the final, single test-set evaluation.
