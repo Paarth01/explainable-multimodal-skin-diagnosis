@@ -45,6 +45,19 @@ Recorded 2026-11-28, at baseline commit `524658b`. This file records where the e
 
 **Why the split must never be regenerated:** the scikit-learn version used to create it is unknown, so re-running the script could produce a different split. The CSVs below are authoritative.
 
+## Cross-validation folds (added in P1, 2026-11-28)
+
+| Item | Value |
+|---|---|
+| Files | `data/processed/HAM10000/cv_folds.csv` (`image_id, lesion_id, dx, fold`), `cv_folds_manifest.json` |
+| Script | `scripts/make_cv_folds.py`. It refuses to overwrite: a re-run either confirms the file is identical or stops with an error. |
+| Pool | train + validation = 8,005 images, 5,976 lesions. The test split is excluded (checked by image and by lesion). |
+| Method | `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)`, groups = `lesion_id`, y = `dx`, scikit-learn 1.9.1 |
+| Images per fold | 1,602 / 1,601 / 1,601 / 1,600 / 1,601. Every fold has all 7 classes (df 18 per fold, vasc 22–23). |
+| `cv_folds.csv` SHA-256 | `2d3d24b06835cc6e8893e2325d62b291f7f4109175a27d4002112baa26d73cf5` |
+
+The fold file is authoritative. A different scikit-learn version may assign folds differently, so do not regenerate it.
+
 ## Authoritative file hashes (SHA-256)
 
 | File | SHA-256 |
