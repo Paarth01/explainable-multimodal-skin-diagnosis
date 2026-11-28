@@ -262,3 +262,31 @@ Not supported by this experiment.
 ### Run note
 
 The console log of the run (not stored under `runs/p3_fusion/`) contained one PyTorch `UserWarning` from `attention_contributions`: the output-projection bias norm was converted to a float while still requiring grad. It does not affect any value. It was fixed after these results in commit `3a7eff9`.
+
+## P3b — CNN backbones: pre-registered plan (written before any CNN result)
+
+**Goal:** synopsis Objective 6 (ResNet-50 and EfficientNet-B0 baselines under identical settings) and the Problem Statement's request to separate the backbone effect from the fusion effect.
+
+**Features.** Frozen ImageNet weights, loaded through the installed `transformers` package:
+- `microsoft/resnet-50@34c2154` → 2,048-d pooled features;
+- `google/efficientnet-b0@3d8d75d` → 1,280-d pooled features.
+
+Every backbone sees the same pixels as the cached DINOv2 features: DINOv2's processor without normalisation (short edge 256, bicubic, centre crop 224). Only each model's native normalisation differs. A test confirms this geometry reproduces the DINOv2 preprocessing exactly. Feature manifests record weight and embedding SHA-256 hashes.
+
+**Arms.** `fusion_image`, `concat` and `attention` per CNN backbone. Code, recipe, folds and seeds are identical to P3, via `src/training/fusion_experiments.py`. That refactor of `run_fusion.py` was verified to reproduce P3's `comparisons.json` exactly and one retrained P3 run bit-for-bit. The DINOv2 arms are reused from `runs/p3_fusion`.
+
+**Primary** (Objective 6 literal; same decision rule as P3; Holm across these 2 comparisons within each metric):
+1. dinov2/attention − resnet50/fusion_image
+2. dinov2/attention − efficientnet_b0/fusion_image
+
+These mix backbone and fusion effects by design.
+
+**Secondary** (decomposition, exploratory, uncorrected):
+- Backbone effect, image-only:
+  - dinov2 − resnet50
+  - dinov2 − efficientnet_b0
+  - resnet50 − efficientnet_b0
+- Within each CNN backbone:
+  - attention − fusion_image
+  - concat − fusion_image
+  - attention − concat
