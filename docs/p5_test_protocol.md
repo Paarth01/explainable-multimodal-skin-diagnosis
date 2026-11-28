@@ -221,3 +221,16 @@ An adversarial review of the runner was run (3 lenses, each checked by a skeptic
 6. **The dry-run stand-in no longer copies `splits.csv`**, which contains test rows. The runner never read it.
 
 Tests were added for the guard (in a temporary git repository), the crash rule and hash validation; 75/75 tests pass. Because the runner code changed, **the dry run is repeated on the final code before tagging.**
+
+## Second dry-run record (final runner code; numbers discarded)
+
+- **Code:** commit `8cd2ff7` (runner-review fixes), clean tree. Started 2026-11-29 01:09; completed in 28 minutes.
+- **Stand-in data:** the validation partition again. The temporary data directory had no `*test*` file and no `splits.csv`.
+- **Integrity gate:** **180/180** members passed.
+- **Prediction lock:** 12 files and 696 arrays; the manifest SHA-256 was logged.
+- **Crash-rule checks:** ran and were logged (no earlier attempt existed).
+- **Scoring:** B = 5,000; all families and the 33 secondary rows were produced.
+- **Logging:** `log.txt` captured the full console output (209 lines; the 3 console-only lines came after the run returned).
+- **Repository:** `runs/` and the working tree were untouched.
+
+Remaining before execution (§0 step 5): fill in the three index-file hashes (§1 and `REAL_EXPECTED` in `scripts/run_test.py`), commit, tag `p5-approved`, and the owner's explicit approval.
