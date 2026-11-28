@@ -1,0 +1,80 @@
+# Provenance of existing data and artifacts
+
+Recorded 2026-11-28, at baseline commit `524658b`. This file records where the existing artifacts came from, so later runs can be traced and compared. **It does not regenerate anything.**
+
+## Environment
+
+| Item | Value |
+|---|---|
+| OS | Windows 11 |
+| CPU | 11th Gen Intel Core i5-1135G7 @ 2.40 GHz, 8 logical cores |
+| RAM | 15.7 GB |
+| GPU | none (CPU-only project) |
+| Python | 3.12.7 |
+| Key packages (at recording time) | torch 2.15.0+cpu, transformers 5.24.0, huggingface_hub 2.4.0, numpy 2.5.5, pandas 3.1.1, scikit-learn 1.9.1, pillow 13.0.0 |
+| Full list | `requirements.lock` (`pip freeze --all`) |
+
+**Unknown:** the package versions in use when the artifacts below were created (2026-11-24/25) were not logged. They are assumed to be the same `.venv`, but this is unverified.
+
+## Image features (DINOv2)
+
+| Item | Value |
+|---|---|
+| Model | `facebook/dinov2-base` (ViT-B/14), frozen, `eval()` mode |
+| Hugging Face revision | `f9e44c814b77203eaa57a6bdbbd535f21ede1415`. This is the only cached snapshot. It was downloaded 2026-11-24 10:12, just before extraction began, so it is almost certainly the revision used. Not recorded by the extraction script. |
+| `model.safetensors` SHA-256 | `d73036b56966966d07975d696bde331762f37297e2f095de8cea0040c3aa0841` |
+| `config.json` SHA-256 | `f7ff4cfa73d2f70647dbf6950541ad25d73082d54c2e7e9bded160c7656b2a70` |
+| `preprocessor_config.json` SHA-256 | `14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828` |
+| Preprocessing | `BitImageProcessor`: RGB → resize shortest edge 256 (bicubic) → centre crop 224×224 → rescale 1/255 → normalise mean (0.485, 0.456, 0.406), std (0.229, 0.224, 0.225) |
+| Representation | `last_hidden_state[:, 0, :]` (CLS token), 768-d float32 |
+| Extraction window | 2026-11-24, about 10:07–11:42 (file timestamps) |
+
+**Resolution note:**
+- The synopsis specifies 518×518. The project uses 224×224, as decided on 2026-11-28 because of the CPU-only constraint. The synopsis says resolution "will be verified later".
+- The centre crop keeps about 57% of each 600×450 image's area.
+- These embeddings must not be regenerated. New backbones get new files alongside them.
+
+## Dataset split
+
+| Item | Value |
+|---|---|
+| Script | `create_dataset_splits.py` |
+| Method | Exact-duplicate removal by SHA-256 (2 groups; first `image_id` kept), then `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)` grouped by `lesion_id`. Outer fold 0 → test; inner fold 0 of the remainder → validation |
+| Counts | train 6,400 / validation 1,605 / test 2,008 images (lesions 4,780 / 1,196 / 1,494) |
+| Guarantees | Lesion-disjoint and hash-disjoint (verified 2026-11-28). **Not patient-disjoint**: HAM10000 has no patient IDs. |
+
+**Why the split must never be regenerated:** the scikit-learn version used to create it is unknown, so re-running the script could produce a different split. The CSVs below are authoritative.
+
+## Authoritative file hashes (SHA-256)
+
+| File | SHA-256 |
+|---|---|
+| `data/raw/HAM10000/HAM10000_metadata.csv` | `de17ec44cb25ea9c3f6378ba18d69224c740afd62e86ec2edc6a894d6aa663d3` |
+| `data/processed/HAM10000/splits.csv` | `82e49dd86166f9ce4c58d8a2e0dc078577f66360502d9531b8a4ee7185811279` |
+| `data/processed/HAM10000/train.csv` | `33e7d0f7492b147c66a5ad1dc874aac1d4ef4e846bf4b845b736d62da5792d80` |
+| `data/processed/HAM10000/validation.csv` | `b3c6e6dbcdcf9da5710b99c9174cbaf6013ef6fa3c49931dff23a642907dfac5` |
+| `data/processed/HAM10000/test.csv` | `c52154e4c509c3a0a55b0573716364e0f9773232fc2fe36740534d1c78c9f63f` |
+| `.../image_features/dinov2_train_embeddings.npy` | `6a4696edd4ae39e068058dc31da1b313fab4c186b7896225dcd19e4377cbc1fe` |
+| `.../image_features/dinov2_validation_embeddings.npy` | `89ee052ab74950706bd7aa7c4df4ba43a595b3076f9bc0d7279d967693454f44` |
+| `.../image_features/dinov2_test_embeddings.npy` | `f7140031c515ff43ba8fcf13aa04f023de6f28558efd24e72b80877037034f11` |
+| `artifacts/preprocessing/clinical_preprocessor.json` | `25acb3ad9f15dfc13ff4605d6bba092f6a56c04734f507dbad3d3268c0788de8` |
+| `.../clinical_features/clinical_features_train.csv` | `6a924b88666fd878d2b7173a1a3197dc5177e5ff767fd7fa3ae89d4348695b8a` |
+| `.../clinical_features/clinical_features_validation.csv` | `2b963d9b3362df9d4ea966765c2e4a44e937b151b6c42a0c8b5201ed7cf76065` |
+| `.../clinical_features/clinical_features_test.csv` | `596f813aed2dc5169e2db6caf878eb5ee9df120ebd46234c9da3e31e7bff703d` |
+| `artifacts/image_baseline/mlp_best.pt` | `bb58d815a2671263ae804b2dbcb3288d95729ef1e578dfd926cb84a0efbc5259` |
+| `artifacts/image_baseline/validation_metrics.json` | `08f0ee0fd0f903138ed3c2e2d9824e3cbcc9a962ff5176bbef7badae5c094f8a` |
+
+Git also guarantees these files' contents. The hashes let the files be checked outside Git (for example, after copying from a backup).
+
+## Raw images
+
+- 10,015 JPEG files (600×450) in `data/raw/HAM10000/images/`. They are **not tracked by Git** (2.7 GB), so they must be backed up separately.
+- Per-image SHA-256 values are stored in the `sha256` column of the split CSVs. They were verified against the files by `scripts/prepare_images.py` (see `image_manifests/image_validation_manifest.json`).
+
+## Existing results and their status
+
+| Result | Status |
+|---|---|
+| `artifacts/image_baseline/` (linear probe, MLP; validation only; seed 42) | Traceable. Metrics recompute exactly from the saved prediction CSVs. Treated as the historical **v1 baseline**; not to be overwritten. |
+| Clinical-only 49.66%, standard multimodal 80.44%, reliability-aware 80.00% | **Withdrawn.** No checkpoint, predictions, configuration or log exist. |
+| 78.38% "test accuracy" (synopsis Conclusion) | **Fabricated.** No such experiment was run. Never cite it. |
