@@ -40,6 +40,13 @@ class FoldData:
     train: Split
     inner: Split
     outer: Split
+    clinical: ClinicalPreprocessor  # fitted on the training folds; needed to encode masked/degraded metadata
+
+    @property
+    def age_fill(self) -> float:
+        """age_scaled value given to a missing age (training-fold median, standardised)."""
+        c = self.clinical
+        return float((c.age_median_ - c.age_mean_) / c.age_scale_)
 
 
 def subset(s: Split, idx: np.ndarray) -> Split:
@@ -62,7 +69,7 @@ def prepare_fold(dev: Split, folds: np.ndarray, k: int) -> FoldData:
     for name, s in parts.items():
         parts[name] = replace(s, x_img=scaler.transform(s.x_img).astype(np.float32),
                               x_clin=clinical.transform(s.meta).to_numpy(np.float32))
-    return FoldData(k=k, inner_k=inner_k, **parts)
+    return FoldData(k=k, inner_k=inner_k, clinical=clinical, **parts)
 
 
 def environment() -> dict:

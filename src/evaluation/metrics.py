@@ -115,3 +115,13 @@ def corrected_resampled_ttest(differences, n_train: int, n_test: int) -> dict:
         t = d.mean() / se
     p = float(2 * stats.t.sf(abs(t), df=j - 1)) if np.isfinite(t) else float("nan")
     return {"mean_difference": float(d.mean()), "t": float(t), "df": j - 1, "p_value": p, "n_pairs": j}
+
+
+def holm_adjust(p_values) -> list[float]:
+    """Holm-Bonferroni adjusted p-values (family-wise error control) in the input order."""
+    p = np.asarray(p_values, dtype=np.float64)
+    adjusted, running = np.empty(len(p)), 0.0
+    for rank, i in enumerate(np.argsort(p)):
+        running = max(running, min(1.0, (len(p) - rank) * p[i]))
+        adjusted[i] = running
+    return adjusted.tolist()

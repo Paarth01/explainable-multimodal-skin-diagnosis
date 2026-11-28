@@ -69,3 +69,40 @@ Before these runs were produced, the P1 + P2 code went through an adversarial re
 - git failures were reported as a clean tree.
 
 The trainer reproduces the v1 MLP exactly (`python scripts/run_baselines.py --check-v1`).
+
+## P3 — Fusion models: pre-registered plan (written before the full P3 run)
+
+All models are `FusionNet` (`src/models/fusion.py`):
+- same image encoder (768 → 128), same per-feature clinical token encoders (age, sex, site), same head (128 → 64 → 7);
+- same training recipe as P2 `image_mlp`.
+
+Only the fusion operator and the reliability options differ. Masking augmentation replaces each clinical feature by its `__MISSING__` encoding with p = 0.25. The value of p was fixed a priori and not tuned.
+
+| Name | Fusion | Reliability mask | Masking augmentation | Role |
+|---|---|---|---|---|
+| fusion_image | image token only | – | – | image-only arm (same network) |
+| fusion_clinical | mean of clinical tokens | – | – | metadata-only arm |
+| concat | concatenation | – | – | fusion control |
+| gated | image + gate · clinical | – | – | fusion control |
+| **attention** | image token attends over [image, age, sex, site] | – | – | **proposed model (synopsis Objective 3)** |
+| concat_maskaug | concatenation | – | 0.25 | extension control |
+| attention_maskaug | attention | – | 0.25 | extension control |
+| attention_relmask | attention | key-padding mask | 0.25 | reliability extension |
+| gated_relmask | gated | masked mean (exact image-only fallback) | 0.25 | reliability extension |
+
+**Primary comparisons** (synopsis H1, Holm-corrected within each metric; balanced accuracy and macro-F1 are primary):
+1. attention − fusion_image
+2. attention − concat
+3. concat − fusion_image
+
+**Secondary comparisons** (exploratory, uncorrected):
+- gated − fusion_image
+- fusion_image − image_mlp (P2)
+- attention_maskaug − attention
+- attention_relmask − attention_maskaug
+- concat_maskaug − concat
+- gated_relmask − gated
+
+Robustness to missing or unknown metadata is tested in P4. P3 uses clean data.
+
+**Transparency note:** a seed-0 smoke run of `attention`, `attention_relmask` and `fusion_image` (written to a temporary folder, not kept) was seen before this plan was committed. The comparisons above were already fixed in `scripts/run_fusion.py` before that smoke run and were not changed afterwards.

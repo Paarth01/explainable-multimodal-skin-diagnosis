@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from src.evaluation.metrics import (N_CLASSES, SCALAR_METRICS, check_proba, corrected_resampled_ttest,
-                                    evaluate, expected_calibration_error, grouped_bootstrap_ci)
+                                    evaluate, expected_calibration_error, grouped_bootstrap_ci, holm_adjust)
 
 
 def peaked(labels, p=1.0):
@@ -58,6 +58,10 @@ class TestMetrics(unittest.TestCase):
         self.assertLessEqual(ci["estimate"], ci["ci_high"])
         again = grouped_bootstrap_ci(y, proba, groups, SCALAR_METRICS["accuracy"], n_boot=200, seed=3)
         self.assertEqual((ci["ci_low"], ci["ci_high"]), (again["ci_low"], again["ci_high"]))
+
+    def test_holm_hand_computed(self):
+        # sorted: 0.01*3=0.03, 0.03*2=0.06, 0.04*1=0.04 -> monotone 0.06
+        np.testing.assert_allclose(holm_adjust([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
 
     def test_corrected_ttest_hand_computed(self):
         # mean 2.5, sample variance 5/3, correction (1/4 + 1/4)
