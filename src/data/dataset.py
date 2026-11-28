@@ -7,6 +7,7 @@ silently misaligned.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,6 +142,12 @@ def check_folds(folds: pd.DataFrame, n_splits: int) -> None:
 
 def load_folds(dev: Split, path: str | Path = DATA_DIR / "cv_folds.csv") -> np.ndarray:
     """Fold index per row of ``dev``, read from the saved fold file and checked against it."""
+    path = Path(path)
+    manifest = path.with_name("cv_folds_manifest.json")
+    if manifest.exists():
+        expected = json.loads(manifest.read_text(encoding="utf-8"))["fold_file_sha256"]
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"{path.name} does not match the SHA-256 recorded in {manifest.name}")
     folds = pd.read_csv(path)
     meta = pd.DataFrame({"image_id": dev.image_id, "lesion_id": dev.lesion_id, "dx": [CLASSES[i] for i in dev.y]})
     aligned = _align(folds, meta, "cv_folds")

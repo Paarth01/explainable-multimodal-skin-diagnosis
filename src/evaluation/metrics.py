@@ -25,7 +25,8 @@ def check_proba(y, proba) -> tuple[np.ndarray, np.ndarray]:
         raise ValueError("y contains labels outside 0..6")
     if not np.isfinite(proba).all() or (proba < 0).any() or not np.allclose(proba.sum(axis=1), 1.0, atol=1e-4):
         raise ValueError("Each proba row must be a probability distribution (non-negative, sums to 1)")
-    return y, proba
+    # Remove float32 / CSV-rounding drift so every metric sees exact distributions.
+    return y, proba / proba.sum(axis=1, keepdims=True)
 
 
 def expected_calibration_error(y, proba, n_bins: int = 15) -> float:
@@ -94,12 +95,16 @@ def grouped_bootstrap_ci(y, proba, groups, metric: Callable, n_boot: int = 1000,
 
 
 def corrected_resampled_ttest(differences, n_train: int, n_test: int) -> dict:
-    """Corrected resampled t-test for paired scores from repeated CV.
+    """Corrected resampled t-test for paired scores from cross-validation.
 
     Nadeau & Bengio (2003): the variance is inflated by ``n_test / n_train``,
     because CV training sets overlap and the runs are not independent. A plain
-    paired t-test ignores this and overstates significance. For r repeats of
-    k-fold CV, pass all J = r * k paired differences (Bouckaert & Frank, 2004).
+    paired t-test ignores this and overstates significance.
+
+    J must count distinct train/test partitions. One k-fold partition gives J = k.
+    r repeats count (J = r * k, Bouckaert & Frank, 2004) only if each repeat
+    re-partitions the data. Repeating model seeds on the same folds does NOT add
+    partitions: average over seeds within each fold first (see training.cv.compare).
     """
     d = np.asarray(differences, dtype=np.float64)
     if d.ndim != 1 or len(d) < 2:

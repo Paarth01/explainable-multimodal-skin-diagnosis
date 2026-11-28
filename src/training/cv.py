@@ -9,6 +9,7 @@ clinical preprocessor). The test split is never loaded here.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import platform
 import subprocess
@@ -24,7 +25,7 @@ import torch
 from sklearn.preprocessing import StandardScaler
 
 from src.baselines.image_baseline import CLASSES
-from src.data.dataset import PROJECT_ROOT, Split
+from src.data.dataset import DATA_DIR, PROJECT_ROOT, Split
 from src.evaluation.metrics import SCALAR_METRICS, corrected_resampled_ttest, evaluate, grouped_bootstrap_ci
 from src.preprocessing import ClinicalPreprocessor
 
@@ -66,10 +67,19 @@ def prepare_fold(dev: Split, folds: np.ndarray, k: int) -> FoldData:
 
 def environment() -> dict:
     def git(*args):
-        return subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True).stdout.strip()
+        """Git output, or None if git is unavailable (never reported as a clean tree)."""
+        try:
+            p = subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True)
+        except OSError:
+            return None
+        return p.stdout.strip() if p.returncode == 0 else None
+
+    status = git("status", "--porcelain", "--", "src", "scripts", "tests")
+    folds_file = DATA_DIR / "cv_folds.csv"
     return {
         "git_commit": git("rev-parse", "HEAD"),
-        "git_dirty": bool(git("status", "--porcelain", "--", "src", "scripts", "tests")),
+        "git_dirty": None if status is None else bool(status),
+        "cv_folds_sha256": hashlib.sha256(folds_file.read_bytes()).hexdigest() if folds_file.exists() else None,
         "python": platform.python_version(),
         "torch": torch.__version__,
         "sklearn": sklearn.__version__,
@@ -83,9 +93,13 @@ def environment() -> dict:
 
 def summarize(runs: list[dict], predictions: pd.DataFrame, n_boot: int = 1000) -> dict:
     summary = {}
+    folds = sorted({r["fold"] for r in runs})
     for key in SUMMARY_KEYS:
         v = np.array([r["metrics"][key] for r in runs], dtype=float)
-        summary[key] = {"mean": float(v.mean()), "sd": float(v.std(ddof=1)) if len(v) > 1 else 0.0,
+        fold_means = [np.mean([r["metrics"][key] for r in runs if r["fold"] == f]) for f in folds]
+        summary[key] = {"mean": float(v.mean()),
+                        "sd": float(v.std(ddof=1)) if len(v) > 1 else 0.0,  # over all (seed, fold) runs
+                        "sd_between_folds": float(np.std(fold_means, ddof=1)) if len(folds) > 1 else 0.0,
                         "min": float(v.min()), "max": float(v.max())}
     summary["per_class_mean"] = {
         c: {"recall": float(np.mean([r["metrics"]["classification_report"][c]["recall"] for r in runs])),
@@ -98,8 +112,7 @@ def summarize(runs: list[dict], predictions: pd.DataFrame, n_boot: int = 1000) -
     proba_cols = [f"p_{c}" for c in CLASSES]
     for seed, df in predictions.groupby("seed"):
         y = df["y_true"].map({c: i for i, c in enumerate(CLASSES)}).to_numpy()
-        proba = df[proba_cols].to_numpy()
-        proba = proba / proba.sum(axis=1, keepdims=True)  # undo CSV rounding drift
+        proba = df[proba_cols].to_numpy()  # check_proba renormalises CSV rounding drift
         pooled[str(seed)] = {m: grouped_bootstrap_ci(y, proba, df["lesion_id"].to_numpy(), SCALAR_METRICS[m], n_boot=n_boot)
                              for m in ("balanced_accuracy", "macro_f1")}
     summary["pooled_oof_by_seed"] = pooled
@@ -134,17 +147,32 @@ def run_cv(name: str, fit_predict: Callable[[FoldData, int], tuple[np.ndarray, d
                "environment": env, "summary": summarize(runs, predictions), "runs": runs}
     target = Path(out_dir) / name
     target.mkdir(parents=True, exist_ok=True)
-    predictions.to_csv(target / "predictions.csv", index=False, float_format="%.6f")
+    predictions.to_csv(target / "predictions.csv", index=False)  # full precision, so AUROC / log loss can be re-scored
     (target / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     return results
 
 
 def compare(a: dict, b: dict, metric: str) -> dict:
-    """Paired comparison A - B over matching (seed, fold) runs, with the corrected t-test."""
-    score_b = {(r["seed"], r["fold"]): r["metrics"][metric] for r in b["runs"]}
-    pairs = [(r["metrics"][metric], score_b[(r["seed"], r["fold"])]) for r in a["runs"]]
-    diffs = [x - y for x, y in pairs]
+    """Paired comparison A - B with the corrected resampled t-test.
+
+    Every seed reuses the same fold partition, so runs on one fold are not
+    independent repeats (they share train, selection and test data). Each
+    model's score is therefore averaged over seeds within each outer fold, and
+    the test uses the K fold-level differences (J = K, df = K - 1). Seed-to-seed
+    spread is reported separately.
+    """
+    runs_a = {(r["seed"], r["fold"]): r for r in a["runs"]}
+    runs_b = {(r["seed"], r["fold"]): r for r in b["runs"]}
+    if runs_a.keys() != runs_b.keys():
+        raise ValueError(f"{a['experiment']} and {b['experiment']} were run on different (seed, fold) sets")
+    seeds = sorted({s for s, _ in runs_a})
+    folds = sorted({f for _, f in runs_a})
+    diff = {key: runs_a[key]["metrics"][metric] - runs_b[key]["metrics"][metric] for key in runs_a}
+    fold_diffs = [float(np.mean([diff[(s, f)] for s in seeds])) for f in folds]
+    seed_sd = float(np.mean([np.std([diff[(s, f)] for s in seeds], ddof=1) for f in folds])) if len(seeds) > 1 else 0.0
     n_train = float(np.mean([r["n_train"] for r in a["runs"]]))
     n_test = float(np.mean([r["n_outer"] for r in a["runs"]]))
     return {"a": a["experiment"], "b": b["experiment"], "metric": metric,
-            **corrected_resampled_ttest(diffs, n_train=n_train, n_test=n_test)}
+            "a_commit": a["environment"]["git_commit"], "b_commit": b["environment"]["git_commit"],
+            "fold_differences": fold_diffs, "mean_within_fold_seed_sd": seed_sd, "n_seeds": len(seeds),
+            **corrected_resampled_ttest(fold_diffs, n_train=n_train, n_test=n_test)}

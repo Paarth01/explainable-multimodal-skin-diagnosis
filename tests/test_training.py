@@ -4,7 +4,7 @@ import numpy as np
 from torch import nn
 
 from src.data.dataset import DATA_DIR, load_dev, load_folds
-from src.training.cv import prepare_fold
+from src.training.cv import compare, prepare_fold
 from src.training.trainer import predict_proba, train_classifier
 
 
@@ -26,6 +26,29 @@ class TestTrainer(unittest.TestCase):
         np.testing.assert_allclose(p1.sum(axis=1), 1.0, atol=1e-9)
         self.assertGreater((p1.argmax(1) == self.y).mean(), 0.8)
         self.assertEqual(info["best_select_macro_f1"], max(h["select_macro_f1"] for h in info["history"]))
+
+
+def fake_results(name, score_by_fold, seeds=(0, 1, 2)):
+    runs = [{"seed": s, "fold": f, "n_train": 4800, "n_outer": 1600, "metrics": {"balanced_accuracy": v}}
+            for s in seeds for f, v in enumerate(score_by_fold)]
+    return {"experiment": name, "environment": {"git_commit": "abc"}, "runs": runs}
+
+
+class TestCompare(unittest.TestCase):
+    def test_seed_repeats_on_one_partition_are_not_extra_pairs(self):
+        a = fake_results("a", [0.62, 0.60, 0.66, 0.63, 0.61])
+        b = fake_results("b", [0.60, 0.59, 0.62, 0.62, 0.60])
+        r = compare(a, b, "balanced_accuracy")
+        self.assertEqual(r["n_pairs"], 5)  # 5 folds, not 15 (seed, fold) runs
+        self.assertEqual(r["df"], 4)
+        np.testing.assert_allclose(r["fold_differences"], [0.02, 0.01, 0.04, 0.01, 0.01])
+        self.assertEqual(r["mean_within_fold_seed_sd"], 0.0)
+
+    def test_mismatched_runs_rejected(self):
+        a = fake_results("a", [0.6] * 5)
+        b = fake_results("b", [0.6] * 5, seeds=(0, 1))
+        with self.assertRaisesRegex(ValueError, "different"):
+            compare(a, b, "balanced_accuracy")
 
 
 @unittest.skipUnless((DATA_DIR / "cv_folds.csv").exists(), "project data not present")

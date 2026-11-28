@@ -28,6 +28,12 @@ class TestMetrics(unittest.TestCase):
         y = np.array([0, 1, 2, 3])
         self.assertAlmostEqual(expected_calibration_error(y, peaked([0, 1, 2, 4], 0.9)), 0.15)
 
+    def test_float32_drift_is_renormalised(self):
+        y = np.arange(N_CLASSES)
+        drifted = peaked(y, 0.9) * (1 + 5e-7)  # like float32 predict_proba rows
+        _, p = check_proba(y, drifted)
+        np.testing.assert_allclose(p.sum(axis=1), 1.0, rtol=0, atol=1e-15)
+
     def test_invalid_probabilities_rejected(self):
         y = np.array([0, 1])
         with self.assertRaises(ValueError):
