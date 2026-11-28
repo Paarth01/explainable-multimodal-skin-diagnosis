@@ -111,10 +111,14 @@ def corrected_resampled_ttest(differences, n_train: int, n_test: int) -> dict:
         raise ValueError("Need at least two paired differences")
     j = len(d)
     se = np.sqrt((1.0 / j + n_test / n_train) * d.var(ddof=1))
-    with np.errstate(divide="ignore", invalid="ignore"):
+    if se == 0:  # identical difference in every pair: the limit t -> +/-inf (p -> 0), or no difference at all
+        t, p = (0.0, 1.0) if d.mean() == 0 else (float(np.sign(d.mean()) * np.inf), 0.0)
+    else:
         t = d.mean() / se
-    p = float(2 * stats.t.sf(abs(t), df=j - 1)) if np.isfinite(t) else float("nan")
-    return {"mean_difference": float(d.mean()), "t": float(t), "df": j - 1, "p_value": p, "n_pairs": j}
+        p = float(2 * stats.t.sf(abs(t), df=j - 1))
+    half_width = float(stats.t.ppf(0.975, df=j - 1) * se)  # 95% CI with the same corrected SE
+    return {"mean_difference": float(d.mean()), "t": float(t), "df": j - 1, "p_value": p, "n_pairs": j,
+            "ci95_low": float(d.mean()) - half_width, "ci95_high": float(d.mean()) + half_width}
 
 
 def holm_adjust(p_values) -> list[float]:

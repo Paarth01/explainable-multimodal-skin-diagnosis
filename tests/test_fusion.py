@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.models.fusion import MODES, ClinicalLayout, FusionNet, apply_missing
+from src.models.fusion import MODES, ClinicalLayout, FusionNet, apply_missing, attention_contributions
 from src.preprocessing import ClinicalPreprocessor
 
 TRAIN = pd.DataFrame({"age": [30, 50, 70, None], "sex": ["male", "female", "male", "unknown"],
@@ -89,6 +89,25 @@ class TestFusionNet(unittest.TestCase):
         b.load_state_dict(a.state_dict())
         with torch.no_grad():
             torch.testing.assert_close(a(self.x_img, self.x_clin), b(self.x_img, self.x_clin))
+
+    def test_attention_contributions_reconstruct_the_attention_output(self):
+        m = tiny("attention")
+        c = attention_contributions(m, self.x_img, self.x_clin)
+        with torch.no_grad():
+            img = m.image_enc(self.x_img)
+            tokens = torch.cat([img.unsqueeze(1), m.clinical_tokens(self.x_clin)], dim=1)
+            out, _ = m.attn(img.unsqueeze(1), tokens, tokens)
+        torch.testing.assert_close(c["vectors"].sum(1) + m.attn.out_proj.bias, out[:, 0], rtol=1e-5, atol=1e-5)
+        torch.testing.assert_close(c["residual"], img.norm(dim=1))
+
+    def test_clinical_off_ignores_metadata_entirely(self):
+        m = tiny("attention", reliability_mask=True, clinical_off=True)
+        with torch.no_grad():
+            torch.testing.assert_close(m(self.x_img, self.x_clin), m(self.x_img, self.all_missing))
+
+    def test_only_used_components_are_built(self):
+        self.assertFalse(hasattr(tiny("image"), "age_enc"))
+        self.assertFalse(hasattr(tiny("clinical"), "image_enc"))
 
     def test_reliability_mask_rejected_for_concat(self):
         _, names, _ = setup_prep()

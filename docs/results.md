@@ -106,3 +106,31 @@ Only the fusion operator and the reliability options differ. Masking augmentatio
 Robustness to missing or unknown metadata is tested in P4. P3 uses clean data.
 
 **Transparency note:** a seed-0 smoke run of `attention`, `attention_relmask` and `fusion_image` (written to a temporary folder, not kept) was seen before this plan was committed. The comparisons above were already fixed in `scripts/run_fusion.py` before that smoke run and were not changed afterwards.
+
+### P3 pre-registration amendment (2026-11-28, before the full P3 run)
+
+These changes came from an adversarial review of the P3 code (3 lenses, each checked by a skeptic). No correctness bug was found in the models. Verified:
+- the masking reproduces the preprocessor's encoding of a missing value;
+- the key-padding polarity is correct;
+- the exact image-only fallback holds;
+- training is deterministic.
+
+The design gaps below were fixed before any full P3 result existed.
+
+1. **Decision rule for the primary comparisons (intersection–union).**
+   - *improvement*: Holm-adjusted p < 0.05 **and** mean difference > 0 on **both** balanced accuracy and macro-F1. Holm is applied across the 3 primary comparisons within each metric.
+   - *worse*: the same, with a negative mean difference.
+   - *equivalent*: the 95% CI of the mean difference lies within ±0.02, the smallest effect size of interest (SESOI), on both metrics.
+   - *inconclusive*: otherwise.
+
+   Macro AUROC and ECE are descriptive only; AUROC is no longer Holm-labelled.
+2. **Confidence intervals.** Every comparison reports a 95% CI: mean ± t(0.975, df = 4) × corrected SE.
+3. **`gated_maskaug` added.** The reliability-mask contrast for gated fusion is now `gated_relmask − gated_maskaug`. The old `gated_relmask − gated` changed two factors at once.
+4. **`attention_noclin` added.** This is attention with every clinical feature always encoded as missing and excluded by the reliability mask: same architecture, no metadata. Secondary contrasts:
+   - `attention − attention_noclin` (metadata effect within the attention architecture);
+   - `attention_noclin − fusion_image` (architecture effect without metadata).
+5. **Attention weights are not reported as modality importance.** The image also reaches the output through the residual path, and the weights ignore value-vector norms. Runs now also record the residual norm and the per-token contribution norms ‖W_o Σ_h a_hj v_hj‖. Both are descriptive only.
+6. **Parameter counts** include only the components a mode actually builds.
+7. **Masking-state caveat for P4.** Masking augmentation uses `__MISSING__`, which never occurs naturally for sex or site (natural gaps are `__UNKNOWN__`). Models trained without augmentation have an untrained `__MISSING__` input. P4 must therefore evaluate `__UNKNOWN__` and `__MISSING__` degradation separately.
+8. **Reliability-mask caveat.** On clean data the reliability mask discards "unknown" values, which are label-informative here. `attention_relmask − attention_maskaug` on clean data measures that cost. It does not answer the robustness question, which belongs to P4.
+9. **Corrected t-test edge case.** An identical difference in every fold now gives p = 0 (or p = 1 when the difference is exactly 0), not NaN.
