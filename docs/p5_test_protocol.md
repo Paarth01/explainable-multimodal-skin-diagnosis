@@ -34,7 +34,7 @@ The test split is evaluated **once**. Every choice that could affect the result 
 
 - **Code:** the commit tagged `p5-approved`. The runner refuses to run unless:
   - HEAD equals that tag;
-  - `git status --porcelain --untracked-files=all` is empty for the **whole** working tree, which covers the development predictions the integrity gate compares against.
+  - `git status --porcelain --untracked-files=all` is empty for the **whole** working tree, which covers the development predictions the integrity gate compares against. The only exclusion is `runs/p5_test/`, which holds the kept attempt folders: otherwise the first attempt's own log would block every later attempt and make the crash rule (§9) impossible to follow.
 - **Folds, features, architectures, recipe, seeds:** exactly as in P2–P4.
 - **No new hyperparameter** is introduced or tuned.
 
@@ -80,7 +80,13 @@ Any failure stops the run before test data is touched.
 1. Test inputs are read **without the `dx` column**:
    - `test.csv` through `usecols = image_id, lesion_id, age, sex, localization`;
    - the index files through `usecols = row_index, image_id`.
-2. Every member's and every ensemble's test probabilities, for every arm and every condition, are written at full precision, and their SHA-256 hashes are logged.
+2. The following test probabilities are written at full precision before any label is read, with a SHA-256 for every array and file:
+   - every member's and every ensemble's predictions on clean data and at joint100;
+   - the ensemble's predictions for each joint50 draw.
+
+   The SHA-256 of the lock manifest is written to the log.
+
+   *(Amended after the runner review: per-member joint50 probabilities are not locked. They would add about 200 MB, and joint50 is secondary only, so at joint50 only the ensemble is evaluated and there is no member-level test-versus-development comparison.)*
 3. Only then does a **separate scoring step** read `dx`. Scoring is a deterministic function of the saved probabilities and the labels.
 
 ## 6. Test-metadata degradation
@@ -108,7 +114,7 @@ Any failure stops the run before test data is touched.
 - Ensemble ECE and Brier, labelled *ensemble calibration*. Averaging lowers confidence, so these are not comparable with development ECE.
 - Per-class recall with lesion-grouped bootstrap CIs. Not interpreted for df or vasc.
 - Confusion matrix.
-- Member-level mean ± SD for every metric.
+- Member-level mean ± SD for every metric, on clean data and at joint100. Joint50 has ensemble results only, plus the per-draw SD.
 
 **Paired comparisons.**
 - Δ*_b is the uncentred paired difference of arm a minus arm b on resample b.
@@ -150,9 +156,11 @@ Any other analysis is *post hoc* and labelled as such.
 
 ## 9. Execution and crash rule
 
-- **Attempt folders.** Before reading any test file, the runner creates `runs/p5_test/attempt_<n>/` with a non-overwriting directory creation and writes its full console log there. Attempt folders are never deleted.
+- **Attempt folders.** Before reading any test file, the runner creates `runs/p5_test/attempt_<n>/` with a non-overwriting directory creation. Its **full console output** (stdout and stderr, including warnings, tracebacks and exit reasons) is teed into `log.txt` there. Attempt folders are never deleted.
+- **Unfilled hashes are refused first.** If any expected hash in the runner is still a placeholder, the runner stops before it creates an attempt folder.
 - **After a crash.** A new attempt may be started only at the same `p5-approved` commit.
   - If the crashed attempt had already written test probabilities or metrics, they are kept, and the new attempt must reproduce them exactly. The pipeline is deterministic.
+  - **The code enforces this.** Every array in every earlier attempt's lock files is compared with this attempt's arrays, including partial locks without a manifest; a file cut off by the crash is reported as unreadable and ignored. Any earlier `results.json` must also be reproduced exactly. Each comparison's outcome is logged, and any mismatch stops the run.
   - If a crash requires a code change, that is a **protocol deviation**. The fix is committed separately, and its diff is reported with the results.
 - **Committing.** The results, all attempt folders and the log are committed immediately after a successful attempt.
 
@@ -200,3 +208,16 @@ Remaining before execution:
   5. Scoring from the lock: B = 5,000, 22 seconds.
   6. Every family produced a decision; 33 secondary rows and 12 per-arm reports were written.
 - **Numbers:** meaningless, because the validation images are inside the members' training data. They are not recorded and must not be interpreted.
+
+## Runner review record (§0 step 4)
+
+An adversarial review of the runner was run (3 lenses, each checked by a skeptic). The statistics lens confirmed the numerics: bootstrap weights equal explicit lesion resampling, the fast metrics match scikit-learn, and the p formula, Holm order and decision rule match this protocol. Fixed before tagging:
+
+1. **Clean-tree guard.** It now excludes only `runs/p5_test/`. Before the fix, the first attempt's log would have blocked every later attempt, making the crash rule impossible to follow. This was found independently by two lenses.
+2. **Joint50 member-level predictions** are not locked; §5 and §7 are amended accordingly.
+3. **`log.txt`** is now the full console output.
+4. **Unfilled hashes** are refused before any attempt folder exists.
+5. **The crash rule is enforced and logged by code**, covering partial locks and earlier results.
+6. **The dry-run stand-in no longer copies `splits.csv`**, which contains test rows. The runner never read it.
+
+Tests were added for the guard (in a temporary git repository), the crash rule and hash validation; 75/75 tests pass. Because the runner code changed, **the dry run is repeated on the final code before tagging.**

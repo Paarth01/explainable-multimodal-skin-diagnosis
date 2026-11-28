@@ -9,11 +9,14 @@ scripts/dry_run_test.py calls run() with the validation partition substituted fo
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+import traceback
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +37,7 @@ from src.training.fusion_experiments import D, HEADS, RECIPE, SESOI, decide, fit
 from src.training.trainer import predict_proba
 
 APPROVED_TAG = "p5-approved"
+OUT_SUBDIR = "runs/p5_test"  # kept attempt folders; the only path excluded from the clean-tree check
 SEEDS = (0, 1, 2)
 N_FOLDS = 5
 # name (relative to data_dir) -> expected SHA-256, or "manifest" (compare with the embedding manifest).
@@ -94,21 +98,34 @@ class Member:
     clinical: object
 
 
-@dataclass
-class Log:
-    path: Path
-    lines: list = field(default_factory=list)
-
-    def __call__(self, msg: str) -> None:
-        stamp = time.strftime("%H:%M:%S")
-        line = f"[{stamp}] {msg}"
-        print(line, flush=True)
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+def log(msg: str) -> None:
+    """Timestamped console line; during a run the console is teed into the attempt's log.txt."""
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-def git(*args) -> str:
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+class Tee:
+    """Write a stream to the console and to the attempt log (so log.txt is the full console log)."""
+
+    def __init__(self, stream, file):
+        self.stream, self.file = stream, file
+
+    def write(self, data):
+        self.stream.write(data)
+        self.file.write(data)
+        self.file.flush()
+
+    def flush(self):
+        self.stream.flush()
+        self.file.flush()
+
+
+def git(*args, repo: Path = ROOT) -> str:
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def tree_is_clean(repo: Path = ROOT) -> bool:
+    """Whole working tree clean (tracked and untracked), except the kept attempt folders under runs/p5_test."""
+    return not git("status", "--porcelain", "--untracked-files=all", "--", ".", f":(exclude){OUT_SUBDIR}", repo=repo)
 
 
 def guard_git() -> str:
@@ -119,9 +136,16 @@ def guard_git() -> str:
         sys.exit(f"Refusing to run: tag {APPROVED_TAG!r} does not exist (protocol not approved).")
     if head != tagged:
         sys.exit(f"Refusing to run: HEAD {head[:7]} is not the approved commit {tagged[:7]}.")
-    if git("status", "--porcelain", "--untracked-files=all"):
-        sys.exit("Refusing to run: the working tree is not clean.")
+    if not tree_is_clean():
+        sys.exit(f"Refusing to run: the working tree is not clean (outside {OUT_SUBDIR}).")
     return head
+
+
+def validate_expected(expected: dict) -> None:
+    """Refuse before anything starts if any expected hash is not filled in (protocol §1, step 5)."""
+    bad = [n for n, v in expected.items() if v != "manifest" and not re.fullmatch(r"[0-9a-f]{64}", str(v))]
+    if bad:
+        sys.exit(f"Refusing to run: expected hashes not filled in: {bad}")
 
 
 def new_attempt_dir(out_root: Path) -> Path:
@@ -145,7 +169,7 @@ def arm_config(arm: str) -> tuple:
 
 
 # ------------------------------------------------------------------------------- phase 1
-def build_members(cfg: Config, log: Log) -> tuple[dict, list]:
+def build_members(cfg: Config, log) -> tuple[dict, list]:
     members, gate = {arm: [] for arm in ARMS}, []
     p_cols = [f"p_{c}" for c in CLASSES]
     for backbone in ("dinov2", "resnet50", "efficientnet_b0"):
@@ -205,11 +229,42 @@ def verify_hashes(cfg: Config) -> dict:
 
 
 def array_hash(a: np.ndarray) -> str:
-    import hashlib
     return hashlib.sha256(np.ascontiguousarray(a, dtype=np.float64).tobytes()).hexdigest()
 
 
-def predict_and_lock(cfg: Config, members: dict, attempt: Path, log: Log) -> dict:
+def check_previous_locks(attempt: Path, manifest: dict) -> list[str]:
+    """Crash rule (§9): every probability array an earlier attempt locked, including partial
+    locks without a manifest, must be reproduced exactly by this attempt."""
+    report = []
+    for other in sorted(p for p in attempt.parent.glob("attempt_*") if p != attempt):
+        for npz in sorted((other / "lock").glob("*.npz")):
+            try:
+                with np.load(npz) as f:
+                    previous = {k: array_hash(f[k]) for k in f.files}
+            except Exception as e:  # file cut off by the crash: unreadable, so nothing was locked in it
+                report.append(f"{other.name}/{npz.name}: unreadable ({type(e).__name__}), ignored")
+                continue
+            current = manifest["arrays"].get(npz.name, {})
+            if any(current.get(k) != h for k, h in previous.items()):
+                raise RuntimeError(f"{other.name}/{npz.name}: locked predictions not reproduced (crash rule violated)")
+            report.append(f"{other.name}/{npz.name}: {len(previous)} arrays reproduced exactly")
+    return report
+
+
+def check_previous_results(attempt: Path, result: dict) -> list[str]:
+    """Crash rule (§9): results written by an earlier attempt must be reproduced exactly."""
+    report = []
+    current = json.loads(json.dumps(result))
+    for other in sorted(p for p in attempt.parent.glob("attempt_*") if p != attempt):
+        path = other / "results.json"
+        if path.exists():
+            if json.loads(path.read_text()) != current:
+                raise RuntimeError(f"{other.name}/results.json not reproduced (crash rule violated)")
+            report.append(f"{other.name}/results.json reproduced exactly")
+    return report
+
+
+def predict_and_lock(cfg: Config, members: dict, attempt: Path, log) -> dict:
     lock_dir = attempt / "lock"
     lock_dir.mkdir()
     inputs = {b: load_test_inputs(cfg.data_dir, b) for b in ("dinov2", "resnet50", "efficientnet_b0")}
@@ -247,18 +302,14 @@ def predict_and_lock(cfg: Config, members: dict, attempt: Path, log: Log) -> dic
         manifest["arrays"][fname] = {k: array_hash(v) for k, v in arrays.items()}
         log(f"locked {arm}: {len(arrays)} probability arrays")
     (lock_dir / "lock_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    # Crash rule: an earlier attempt's locked predictions must be reproduced exactly.
-    for other in sorted(attempt.parent.glob("attempt_*/lock/lock_manifest.json")):
-        if other.parent.parent == attempt:
-            continue
-        prev = json.loads(other.read_text())
-        if prev.get("arrays") and prev["arrays"] != manifest["arrays"]:
-            raise RuntimeError(f"Locked predictions differ from {other.parent.parent.name} (crash rule violated)")
+    log(f"lock manifest SHA-256 {sha256_file(lock_dir / 'lock_manifest.json')}")
+    for line in check_previous_locks(attempt, manifest) or ["no earlier attempt locked predictions"]:
+        log(f"crash-rule check: {line}")
     return manifest
 
 
 # ------------------------------------------------------------------------------- phase 3
-def score(cfg: Config, attempt: Path, log: Log) -> dict:
+def score(cfg: Config, attempt: Path, log) -> dict:
     lock_dir = attempt / "lock"
     manifest = json.loads((lock_dir / "lock_manifest.json").read_text())
     for fname, h in manifest["files"].items():
@@ -346,12 +397,31 @@ def score(cfg: Config, attempt: Path, log: Log) -> dict:
 
 # ------------------------------------------------------------------------------- driver
 def run(cfg: Config) -> Path:
+    validate_expected(cfg.expected)  # before anything else: no attempt folder for an unfinished protocol
     head = guard_git() if cfg.enforce_git else None
     attempt = new_attempt_dir(Path(cfg.out_root))
-    log = Log(attempt / "log.txt")
+    log_file = open(attempt / "log.txt", "a", encoding="utf-8")
+    saved = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = Tee(saved[0], log_file), Tee(saved[1], log_file)
+    try:
+        return _run(cfg, attempt, head)
+    except SystemExit as e:
+        print(f"EXIT: {e}")
+        raise
+    except BaseException:
+        traceback.print_exc()
+        raise
+    finally:
+        sys.stdout, sys.stderr = saved
+        log_file.close()
+
+
+def _run(cfg: Config, attempt: Path, head) -> Path:
     log(f"P5 {cfg.label} run in {attempt} (approved commit {head})")
     (attempt / "environment.json").write_text(json.dumps({**environment(), "label": cfg.label, "approved_commit": head,
-                                                          "data_dir": str(cfg.data_dir)}, indent=2), encoding="utf-8")
+                                                          "data_dir": str(cfg.data_dir),
+                                                          "started": time.strftime("%Y-%m-%d %H:%M:%S")},
+                                                         indent=2), encoding="utf-8")
     members, gate = build_members(cfg, log)
     (attempt / "integrity_gate.json").write_text(json.dumps(gate, indent=2), encoding="utf-8")
     failed = [g for g in gate if not g["passed"]]
@@ -364,6 +434,8 @@ def run(cfg: Config) -> Path:
     predict_and_lock(cfg, members, attempt, log)
     log("prediction lock written; reading labels for scoring")
     result = score(cfg, attempt, log)
+    for line in check_previous_results(attempt, result) or ["no earlier attempt wrote results"]:
+        log(f"crash-rule check: {line}")
     (attempt / "results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     for name, rows in result["families"].items():
         for r in rows:
@@ -379,7 +451,7 @@ def run(cfg: Config) -> Path:
 def main() -> None:
     if len(sys.argv) > 1:
         sys.exit("run_test.py takes no command-line options (docs/p5_test_protocol.md §0).")
-    run(Config(DATA_DIR, ROOT / "runs" / "p5_test", REAL_EXPECTED, enforce_git=True, label="real"))
+    run(Config(DATA_DIR, ROOT / OUT_SUBDIR, REAL_EXPECTED, enforce_git=True, label="real"))
 
 
 if __name__ == "__main__":

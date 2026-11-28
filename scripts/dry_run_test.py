@@ -1,7 +1,7 @@
 """Dry run of the P5 test pipeline with the validation partition substituted for the test set.
 
 The temporary data directory copies the processed data WITHOUT any file whose name
-contains "test", so the real test files are never opened. The validation files are
+contains "test" and without splits.csv, so no real test file or test label is opened. The validation files are
 then copied in under the test names. `clinical_features_test.csv` is deliberately
 absent, which proves the runner never reads it. The numbers are meaningless,
 because validation images are inside the members' training data, and are discarded.
@@ -25,7 +25,8 @@ import run_test  # noqa: E402
 
 
 def build_substitute(target: Path) -> dict:
-    shutil.copytree(DATA_DIR, target, ignore=lambda _dir, names: [n for n in names if "test" in n])
+    # Skip every *test* file and splits.csv (which also holds test rows): no real test label is copied.
+    shutil.copytree(DATA_DIR, target, ignore=lambda _dir, names: [n for n in names if "test" in n or n == "splits.csv"])
     shutil.copyfile(DATA_DIR / "validation.csv", target / "test.csv")
     feat_src, feat_dst = DATA_DIR / "image_features", target / "image_features"
     for b in ("dinov2", "resnet50", "efficientnet_b0"):
