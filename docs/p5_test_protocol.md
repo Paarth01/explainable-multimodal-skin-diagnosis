@@ -187,3 +187,16 @@ Any other analysis is *post hoc* and labelled as such.
 Remaining before execution:
 - §0 steps 2–5: runner, dry run, review, tagged approval;
 - the index-file hashes in §1.
+
+## Dry-run record (§0 step 3, 2026-11-28/29; numbers discarded)
+
+- **Code:** commit `7a75bd3`, clean tree, run by `scripts/dry_run_test.py`.
+- **Data:** the validation partition (1,605 images, 1,196 lesions) stood in for the test set. The temporary data directory was built without any file whose name contains "test", so the real test files were never opened. `clinical_features_test.csv` was absent, which shows the runner never reads it.
+- **Stages, all completed (exit 0):**
+  1. Rebuilt 180 members (12 arms × 5 folds × 3 seeds) in 32 minutes.
+  2. Integrity gate passed for **180/180** members: maximum probability difference 0.0, and every degraded arm reproduced its P4 joint100 metrics exactly.
+  3. Stand-in hash checks passed.
+  4. Label-free prediction and a hashed prediction lock: 12 files, 696 probability arrays, about 58 MB.
+  5. Scoring from the lock: B = 5,000, 22 seconds.
+  6. Every family produced a decision; 33 secondary rows and 12 per-arm reports were written.
+- **Numbers:** meaningless, because the validation images are inside the members' training data. They are not recorded and must not be interpreted.
