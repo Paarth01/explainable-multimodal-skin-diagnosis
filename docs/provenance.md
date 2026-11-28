@@ -34,6 +34,25 @@ Recorded 2026-11-28, at baseline commit `524658b`. This file records where the e
 - The centre crop keeps about 57% of each 600×450 image's area.
 - These embeddings must not be regenerated. New backbones get new files alongside them.
 
+## CNN image features (P3b, 2026-11-28)
+
+| Item | ResNet-50 | EfficientNet-B0 |
+|---|---|---|
+| Weights | `microsoft/resnet-50@34c2154c194f829b11125337b98c8f5f9965ff19` (`model.safetensors`, SHA-256 `9c6061af…13a1e`) | `google/efficientnet-b0@3d8d75d0812b65064f0151b456f869c6344bf20c` (`pytorch_model.bin`, SHA-256 `30753ee4…de6f`) |
+| Representation | `pooler_output`: global average pool, 2,048-d | `pooler_output`: global average pool, 1,280-d |
+| Pixels | DINOv2 processor with normalisation disabled (short edge 256, bicubic, centre crop 224). These are the same pixels as the DINOv2 features. | same |
+| Normalisation | effectively ImageNet mean/std, single division | effectively ImageNet mean/std: the native processor divides by std ≈ 0.479 twice (`include_top=True`) |
+| Extractor code | `285180e`. The manifests record `508bf3e`, because `environment()` reads git HEAD when each manifest is written, and `508bf3e` was committed during the extraction. `git diff 285180e 508bf3e` over the extractor files is empty, so the code that ran is identical. | `41fbcbb`, after the normalisation fix |
+| Files | `resnet50_{train,validation,test}_{embeddings.npy,index.csv,manifest.json}` | `efficientnet_b0_{…}` |
+
+**Checks:**
+- Row order is identical to the DINOv2 index for every partition.
+- Every embeddings file matches the SHA-256 in its manifest.
+- All values are finite, with no zero or duplicate rows.
+- Test features exist for the final evaluation only.
+
+The ResNet-50 features were extracted before the EfficientNet normalisation fix. For ResNet-50 the old single-division path is identical to the native processor (verified: max difference 0.0), so they were kept. No EfficientNet feature was ever written with the buggy normalisation.
+
 ## Dataset split
 
 | Item | Value |
