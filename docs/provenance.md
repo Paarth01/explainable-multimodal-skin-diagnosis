@@ -68,8 +68,16 @@ Git also guarantees these files' contents. The hashes let the files be checked o
 
 ## Raw images
 
-- 10,015 JPEG files (600×450) in `data/raw/HAM10000/images/`. They are **not tracked by Git** (2.7 GB), so they must be backed up separately.
+- 10,015 JPEG files (600×450) in `data/raw/HAM10000/images/`. They are **not tracked by Git** (2.7 GB).
 - Per-image SHA-256 values are stored in the `sha256` column of the split CSVs. They were verified against the files by `scripts/prepare_images.py` (see `image_manifests/image_validation_manifest.json`).
+- **No separate backup is kept.** As of 2026-11-28, OneDrive was not syncing this folder.
+
+**Recovery plan (decided 2026-11-28):**
+1. Re-download HAM10000 (Harvard Dataverse, or the Kaggle mirror cited in the synopsis).
+2. Place the images in `data/raw/HAM10000/images/`.
+3. Run `python scripts/prepare_images.py`. It fails on any SHA-256 mismatch, so a successful run proves that the 10,013 modelling images are byte-identical to the originals.
+
+The 2 excluded duplicates (`ISIC_0029861`, `ISIC_0029938`) are not hash-checked, because they are not in the splits.
 
 ## Existing results and their status
 
