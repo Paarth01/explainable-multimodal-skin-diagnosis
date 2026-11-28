@@ -474,3 +474,30 @@ Each is retrained with identical code and seeds. Its configuration is read from 
 - Models that never saw a state in training may degrade more in that state. The `__MISSING__` and `__UNSEEN__` one-hot columns never occur in clean training data unless masking augmentation is used, and `__UNSEEN__` never occurs even with it.
 
 **Transparency note:** a seed-0 smoke run of `gated_relmask` alone (temporary folder, not kept) was seen before this plan was committed. The comparisons above were fixed in `scripts/run_robustness.py` before that smoke run and are not changed here.
+
+### P4 pre-registration amendment (before the full P4 run)
+
+These changes come from an adversarial review of the P4 code (3 lenses, each checked by a skeptic). No must-fix defect was found. The review verified that:
+- degradation produces exactly the intended encodings on real fold data;
+- masks are paired across models and seeds;
+- the evaluation hook cannot change the clean predictions (a retrained arm reproduced P3 with maximum difference 0.0).
+
+The primary family is **not** changed.
+
+1. **Common random numbers.** For each (fold, draw) one uniform matrix *u* is drawn, and a feature group is degraded where *u* < rate. Masks are therefore nested across rates, identical across states at the same rate, and identical for every model and seed. Partial-rate curves are smooth, and state contrasts at the same rate are paired. The per-draw SD is recorded.
+2. **Added secondary contrasts (exploratory):** attention_relmask − attention_maskaug at 50% joint degradation, in each state. At 100% every flag is 0, so the reliability mask has nothing to condition on and the primary contrasts test its *fallback*. At 50%, conditioning on which features are available actually matters.
+3. **"Non-inferior to image-only"** labels apply only to balanced accuracy and macro-F1. They are descriptive and have low power (df = 4).
+4. **Decisions** are issued only for the pre-registered seed set {0, 1, 2}. The P3 reproduction check also works for seed-subset runs.
+5. **Interpretation caveats, recorded before the results:**
+   - **The "unknown" state measures more than lost information.** Naturally unknown records in the development pool are almost all benign:
+     - sex = "unknown": 39 nv, 8 bkl;
+     - site = "unknown": 157 nv, 18 bkl, 6 mel, 5 bcc.
+
+     Models trained without the reliability mask can learn "unknown ⇒ benign". So degrading to "unknown" also tests a learned label shortcut. Per-class recall shifts (especially mel and nv) are reported to separate the two.
+   - **The "unseen" state feeds a never-trained input.** For non-reliability-masked models, the `__UNSEEN__` one-hot columns never occur in training (not even with augmentation), so their weights stay at initialisation. A relmask win under "unseen" is a valid statement about the deployed pipeline. However, a hand-coded rule mapping unseen to missing might give similar protection; this was not tested.
+   - **At 100% degradation** the primary contrasts compare reliability *fallback* behaviour, not conditioning. That is what the partial-rate contrasts (item 2) are for.
+6. **Disclosure.** Before this amendment I saw two kinds of preliminary output:
+   - The reviewers retrained arms on seed 0 to check correctness. Their reports included fold-0 and seed-0 estimates for attention_maskaug and attention_relmask, e.g. attention_maskaug balanced accuracy at 100%: missing 0.593, unknown 0.525, unseen 0.588.
+   - A seed-0 smoke run of `concat`.
+
+   The primary comparisons and decision rule were already fixed in `7a67f5e`. This amendment changes only documentation, mask seeding (common random numbers) and the added exploratory contrasts, none of which alter the primary contrasts' definitions.

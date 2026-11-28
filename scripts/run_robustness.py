@@ -42,9 +42,12 @@ from src.training.trainer import predict_proba
 
 ARMS = ("concat", "gated", "attention", "concat_maskaug", "gated_maskaug", "attention_maskaug",
         "attention_relmask", "gated_relmask")
+PRE_REGISTERED_SEEDS = [0, 1, 2]
 PRIMARY = [(f"attention_relmask@joint100_{s}", f"attention_maskaug@joint100_{s}") for s in STATES]
 SECONDARY = [(f"gated_relmask@joint100_{s}", f"gated_maskaug@joint100_{s}") for s in STATES] + [
-    (f"{arm}@joint100_{s}", "fusion_image@clean") for arm in ARMS for s in STATES]
+    (f"{arm}@joint100_{s}", "fusion_image@clean") for arm in ARMS for s in STATES] + [
+    # amendment (before the full run): partial degradation, where conditioning has something to condition on
+    (f"attention_relmask@joint50_{s}", f"attention_maskaug@joint50_{s}") for s in STATES]
 
 
 def p3_config(p3_dir: Path, arm: str) -> tuple:
@@ -76,6 +79,7 @@ def clean_reproduction(out_dir: Path, p3_dir: Path) -> dict:
         if not (out_dir / arm / "predictions.csv").exists():
             continue
         a, b = (pd.read_csv(d / arm / "predictions.csv") for d in (out_dir, p3_dir))
+        b = b[b["seed"].isin(a["seed"].unique())].reset_index(drop=True)  # allow seed-subset runs
         cols = [c for c in a.columns if c.startswith("p_")]
         same_rows = a[["seed", "fold", "image_id"]].equals(b[["seed", "fold", "image_id"]])
         report[arm] = {"same_rows": bool(same_rows),
@@ -125,8 +129,12 @@ def main() -> None:
     report = compare_families(results, PRIMARY, SECONDARY,
                               decision_rule=__doc__.split("Pre-registered analysis")[1].strip())
     for c in report["comparisons"]:
-        if c["b"] == "fusion_image@clean":
-            c["noninferior_to_image_only"] = bool(c["ci95_low"] > -SESOI)
+        if c["b"] == "fusion_image@clean" and c["metric"] in ("balanced_accuracy", "macro_f1"):
+            c["noninferior_to_image_only"] = bool(c["ci95_low"] > -SESOI)  # descriptive, low power (df = 4)
+    report["pre_registered_seed_set"] = sorted(args.seeds) == PRE_REGISTERED_SEEDS
+    if not report["pre_registered_seed_set"]:
+        report["decisions"] = {k: f"not issued: seeds {args.seeds} differ from {PRE_REGISTERED_SEEDS}"
+                               for k in report["decisions"]}
     report["clean_reproduction_of_p3"] = clean_reproduction(args.out_dir, args.p3_dir)
     report["fusion_image_clean"] = {k: results["fusion_image@clean"]["summary"][k]["mean"] for k in SCALARS}
     report["curves"] = curves

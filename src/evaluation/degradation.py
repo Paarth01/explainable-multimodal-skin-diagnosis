@@ -7,10 +7,12 @@ own fitted ClinicalPreprocessor, exactly as real inference input would be:
   unknown  recorded as "unknown"          sex/site: __UNKNOWN__, flag 0 (age has no unknown state: NaN)
   unseen   category never seen in training  sex/site: __UNSEEN__, flag 0 (age: NaN)
 
-Masks are missing completely at random (MCAR), drawn independently for the feature
-groups (age, sex, site). The seed depends only on (fold, condition, draw), so every
-model and every training seed is evaluated on identical degraded inputs (paired).
-Partial rates are averaged over N_DRAWS mask draws; rates of 0 or 1 are deterministic.
+Masks are missing completely at random (MCAR), independent across the feature groups
+(age, sex, site). Common random numbers: for each (fold, draw), one uniform matrix u is
+drawn and a group is degraded where u < rate. Masks are therefore nested across rates
+(25% is a subset of 50%), identical across states at the same rate, and identical for
+every model and training seed (fully paired). Partial rates are averaged over N_DRAWS
+draws, and the per-draw SD is kept; rates of 0 or 1 are deterministic.
 """
 from __future__ import annotations
 
@@ -48,6 +50,11 @@ def draw_mask(n: int, rates, rng: np.random.Generator) -> np.ndarray:
     return rng.random((n, 3)) < np.asarray(rates, dtype=np.float64)
 
 
+def mask_uniforms(k: int, draw: int, n: int) -> np.ndarray:
+    """Common random numbers for fold k and mask draw ``draw`` (shared by every rate and state)."""
+    return np.random.default_rng([P4_SEED, k, draw]).random((n, 3))
+
+
 def degrade(meta: pd.DataFrame, drop: np.ndarray, state: str) -> pd.DataFrame:
     """Copy of the raw metadata with the selected values replaced according to ``state``."""
     if state not in STATES:
@@ -69,12 +76,13 @@ def evaluate_degraded(predict: Callable[[np.ndarray, np.ndarray], np.ndarray], f
     ``reliability_cols`` are the positions of the 3 reliability flags in x_clin.
     """
     out = {}
-    for ci, (name, (state, rates)) in enumerate(conditions().items()):
+    n = len(fd.outer.y)
+    uniforms = [mask_uniforms(fd.k, d, n) for d in range(N_DRAWS)]
+    for name, (state, rates) in conditions().items():
         draws = 1 if all(r in (0.0, 1.0) for r in rates) else N_DRAWS
         rows = []
         for d in range(draws):
-            rng = np.random.default_rng([P4_SEED, fd.k, ci, d])
-            drop = draw_mask(len(fd.outer.y), rates, rng)
+            drop = uniforms[d] < np.asarray(rates, dtype=np.float64)
             x_clin = fd.clinical.transform(degrade(fd.outer.meta, drop, state)).to_numpy(np.float32)
             m = evaluate(fd.outer.y, predict(fd.outer.x_img, x_clin))
             rows.append({**{k: m[k] for k in SCALARS},
@@ -83,6 +91,7 @@ def evaluate_degraded(predict: Callable[[np.ndarray, np.ndarray], np.ndarray], f
         out[name] = {
             "state": state, "rates": list(rates), "draws": draws,
             **{k: float(np.mean([r[k] for r in rows])) for k in SCALARS + ("unavailable_fraction",)},
+            "balanced_accuracy_draw_sd": float(np.std([r["balanced_accuracy"] for r in rows], ddof=1)) if draws > 1 else 0.0,
             "per_class_recall": {c: float(np.mean([r["per_class_recall"][c] for r in rows])) for c in CLASSES},
         }
     return out

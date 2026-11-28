@@ -48,6 +48,15 @@ class TestDegradation(unittest.TestCase):
         self.assertAlmostEqual(m[:, 1].mean(), 0.5, delta=0.02)
         np.testing.assert_array_equal(m, draw_mask(20000, (0.0, 0.5, 1.0), rng()))
 
+    def test_common_random_numbers_nest_rates_and_pair_states(self):
+        from src.evaluation.degradation import mask_uniforms
+        u = mask_uniforms(3, 1, 5000)
+        m25, m50 = u < 0.25, u < 0.5
+        self.assertTrue((m50 | ~m25).all())  # 25% mask is a subset of the 50% mask
+        np.testing.assert_array_equal(u, mask_uniforms(3, 1, 5000))
+        self.assertFalse(np.array_equal(u, mask_uniforms(3, 2, 5000)))  # draws differ
+        self.assertFalse(np.array_equal(u, mask_uniforms(4, 1, 5000)))  # folds differ
+
     def test_condition_set(self):
         c = conditions()
         self.assertEqual(len(c), len(STATES) * 4 + 1 + 2 * len(STATES))
