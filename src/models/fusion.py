@@ -186,7 +186,7 @@ def attention_contributions(model: FusionNet, x_img: torch.Tensor, x_clin: torch
         per_token = (a[:, :, 0, :].permute(0, 2, 1).unsqueeze(-1) * v).reshape(b, n, d)  # (B, 4, d)
         contributions = per_token @ model.attn.out_proj.weight.T
     return {"residual": img.norm(dim=1), "tokens": contributions.norm(dim=2),
-            "bias": float(model.attn.out_proj.bias.norm()), "vectors": contributions}
+            "bias": float(model.attn.out_proj.bias.detach().norm()), "vectors": contributions}
 
 
 def count_parameters(model: nn.Module) -> int:
