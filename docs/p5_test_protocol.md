@@ -1,6 +1,6 @@
 # P5 — Final test-set evaluation protocol
 
-**Status: DRAFT v2.** It has been revised after an adversarial review of v1 (3 lenses, each checked by a skeptic; 19 confirmed issues, all addressed below). Nothing here has been executed. No test label, test prediction or test metric has been computed by any project code.
+**Status: DRAFT v2, design decisions recorded (§13).** It has been revised after an adversarial review of v1 (3 lenses, each checked by a skeptic; 19 confirmed issues, all addressed below). Nothing here has been executed. No test label, test prediction or test metric has been computed by any project code.
 
 The test split is evaluated **once**. Every choice that could affect the result is fixed here before execution.
 
@@ -178,12 +178,12 @@ Any other analysis is *post hoc* and labelled as such.
 - **Time:** about 75–90 minutes on this CPU.
 - **Feature extraction:** none.
 
-## 13. Decisions needed now
+## 13. Decisions (recorded 2026-11-28 by the project owner)
 
-- **Q1 — final models:**
-  - **A (recommended): CV ensembles (§3).** Uses exactly the members validated in development, with a bit-exact integrity gate.
-  - **B: refit on the full development pool (8,005 images).** Uses a fixed epoch count (the median best epoch from CV) and 3 seeds, averaged. More data, but the procedure (no early stopping, a chosen epoch count) was never validated, and no integrity gate is possible.
-  - **C: original split.** Train on `train.csv` (6,400) and early-stop on `validation.csv` (1,605), with 3 seeds. This is statistically valid (selection and reporting use different data), but it is a different split from the one development was validated on, and no integrity gate against saved predictions is possible.
-- **Q2 — scope:**
-  - **A + B + C (recommended).**
-  - **A + B only:** attention_relmask and attention_maskaug are then not evaluated on test in any form, and §6/§8 items 2–4 are dropped.
+- **Q1 — final models: A, cross-validation ensembles (§3).**
+  - Considered and not chosen: B, refit on the full development pool with a fixed epoch count (an unvalidated procedure, no integrity gate); C, the original train/validation split (a different split from development, no integrity gate).
+- **Q2 — scope: families A + B + C.** All of §4, §6 and §8 apply.
+
+Remaining before execution:
+- §0 steps 2–5: runner, dry run, review, tagged approval;
+- the index-file hashes in §1.
