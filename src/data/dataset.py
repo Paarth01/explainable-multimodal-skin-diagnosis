@@ -20,7 +20,8 @@ from src.baselines.image_baseline import CLASSES, encode_labels
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data" / "processed" / "HAM10000"
-EMBEDDING_DIM = 768
+EMBEDDING_DIMS = {"dinov2": 768, "resnet50": 2048, "efficientnet_b0": 1280}  # frozen image backbones
+EMBEDDING_DIM = EMBEDDING_DIMS["dinov2"]
 SPLITS = ("train", "validation", "test")
 
 
@@ -29,7 +30,7 @@ class Split:
     image_id: np.ndarray   # (N,) str
     lesion_id: np.ndarray  # (N,) str
     y: np.ndarray          # (N,) int64 index into CLASSES
-    x_img: np.ndarray      # (N, 768) float32 frozen DINOv2 CLS embedding
+    x_img: np.ndarray      # (N, D) float32 frozen image embedding (D depends on the backbone)
     x_clin: np.ndarray     # (N, F) float32 train-fitted clinical features
     clin_names: list[str]  # column names of x_clin, in order
     meta: pd.DataFrame     # split CSV rows (age, sex, localization, dataset, dx_type, ...)
@@ -57,10 +58,12 @@ def _align(frame: pd.DataFrame, meta: pd.DataFrame, source: str) -> pd.DataFrame
     return aligned
 
 
-def load_split(name: str, data_dir: str | Path = DATA_DIR) -> Split:
+def load_split(name: str, data_dir: str | Path = DATA_DIR, backbone: str = "dinov2") -> Split:
     """Load one partition (train, validation or test) with all sources aligned."""
     if name not in SPLITS:
         raise ValueError(f"Unknown split {name!r}; expected one of {SPLITS}")
+    if backbone not in EMBEDDING_DIMS:
+        raise ValueError(f"Unknown backbone {backbone!r}; expected one of {list(EMBEDDING_DIMS)}")
     data_dir = Path(data_dir)
 
     meta = pd.read_csv(data_dir / f"{name}.csv").astype({"image_id": str, "lesion_id": str, "dx": str})
@@ -68,10 +71,11 @@ def load_split(name: str, data_dir: str | Path = DATA_DIR) -> Split:
         raise ValueError(f"{name}.csv: duplicate image_id values")
 
     feat_dir = data_dir / "image_features"
-    embeddings = np.load(feat_dir / f"dinov2_{name}_embeddings.npy")
-    index = pd.read_csv(feat_dir / f"dinov2_{name}_index.csv")
-    if embeddings.shape != (len(index), EMBEDDING_DIM):
-        raise ValueError(f"{name}: embeddings {embeddings.shape} do not match index rows {len(index)} x {EMBEDDING_DIM}")
+    embeddings = np.load(feat_dir / f"{backbone}_{name}_embeddings.npy")
+    index = pd.read_csv(feat_dir / f"{backbone}_{name}_index.csv")
+    dim = EMBEDDING_DIMS[backbone]
+    if embeddings.shape != (len(index), dim):
+        raise ValueError(f"{name}: {backbone} embeddings {embeddings.shape} do not match index rows {len(index)} x {dim}")
     if not np.array_equal(np.sort(index["row_index"].to_numpy()), np.arange(len(index))):
         raise ValueError(f"{name}: embedding row_index is not a permutation of 0..N-1")
     index = _align(index, meta, f"{name} embedding index")
@@ -109,9 +113,9 @@ def concat(a: Split, b: Split) -> Split:
     return Split(**arrays, clin_names=a.clin_names, meta=pd.concat([a.meta, b.meta], ignore_index=True))
 
 
-def load_dev(data_dir: str | Path = DATA_DIR) -> Split:
+def load_dev(data_dir: str | Path = DATA_DIR, backbone: str = "dinov2") -> Split:
     """Development pool for cross-validation: train + validation (never test)."""
-    return concat(load_split("train", data_dir), load_split("validation", data_dir))
+    return concat(load_split("train", data_dir, backbone), load_split("validation", data_dir, backbone))
 
 
 def make_cv_folds(dev: Split, n_splits: int = 5, seed: int = 42) -> pd.DataFrame:
