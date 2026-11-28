@@ -1,0 +1,71 @@
+# Results log
+
+Every number here comes from a saved run under `runs/`. Each `results.json` records the git commit, the environment and the SHA-256 of the fold file. **All results are cross-validation results on the development pool (train + validation, 8,005 images). The test split has not been used.**
+
+## Protocol (applies to every experiment)
+
+- 5 lesion-grouped, class-stratified folds (`data/processed/HAM10000/cv_folds.csv`).
+- For outer fold *k*: train on 3 folds, select on inner fold (*k*+1) mod 5 (hyperparameters and early stopping), evaluate on fold *k*. There is no refit on train + inner.
+- The image `StandardScaler` and the clinical preprocessor are refitted on the 3 training folds of each outer fold.
+- Seeds 0, 1, 2. Logistic regression is deterministic, so its three seeds are identical.
+- Reported as mean ± SD over the 15 (seed, fold) runs. "fold SD" is the SD of the 5 seed-averaged fold scores.
+- **Model comparisons** use the Nadeau–Bengio corrected resampled t-test on the 5 fold-level differences, after averaging over seeds (J = 5, df = 4).
+- **Pooled out-of-fold (OOF) CIs** are lesion-grouped percentile bootstrap intervals (1,000 resamples) over all 8,005 out-of-fold predictions of seed 0.
+
+## P2 — Baselines (`runs/p2_baselines/`, commit `9df863b`)
+
+| Model | Balanced accuracy | Macro-F1 | Macro AUROC | ECE | Accuracy |
+|---|---|---|---|---|---|
+| majority (class prior) | 0.143 | 0.115 | 0.500 | 0.000 | 0.670 |
+| clinical_logreg (26 metadata features) | 0.320 ± 0.048 (fold SD 0.052) | 0.180 ± 0.009 | 0.750 ± 0.017 | 0.176 | 0.326 |
+| image_logreg (DINOv2 CLS, C tuned) | 0.621 ± 0.036 (fold SD 0.039) | 0.580 ± 0.017 | 0.925 ± 0.005 | 0.088 | 0.745 |
+| image_mlp (v1 head and recipe) | 0.621 ± 0.026 (fold SD 0.025) | 0.597 ± 0.019 | 0.936 ± 0.005 | 0.128 | 0.767 |
+
+**Pooled OOF, seed 0, with 95% lesion-grouped CI:**
+
+| Model | Balanced accuracy | Macro-F1 |
+|---|---|---|
+| clinical_logreg | 0.320 [0.294, 0.347] | 0.184 [0.172, 0.196] |
+| image_logreg | 0.621 [0.591, 0.648] | 0.581 [0.555, 0.603] |
+| image_mlp | 0.621 [0.594, 0.648] | 0.596 [0.571, 0.619] |
+
+**Mean per-class recall:**
+
+| Model | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| clinical_logreg | 0.34 | 0.37 | 0.13 | 0.69 | 0.06 | 0.40 | 0.25 |
+| image_logreg | 0.49 | 0.65 | 0.57 | 0.52 | 0.58 | 0.83 | 0.71 |
+| image_mlp | 0.49 | 0.69 | 0.60 | 0.45 | 0.57 | 0.86 | 0.70 |
+
+**image_mlp − image_logreg** (`runs/p2_baselines/comparisons.json`):
+
+| Metric | Mean difference | t (df = 4) | p |
+|---|---|---|---|
+| Balanced accuracy | +0.0003 | 0.01 | 0.99 |
+| Macro-F1 | +0.0166 | 1.08 | 0.34 |
+| Macro AUROC | +0.0116 | 2.80 | 0.049 (not significant after Holm correction for 3 metrics: 0.15) |
+
+### What these results support
+
+1. **The image features carry most of the signal.** Metadata alone is weak but clearly above chance: balanced accuracy 0.32 vs 0.14, AUROC 0.75. It is almost useless for melanoma (recall 0.06) and relatively informative for df (0.69).
+2. **A tuned linear probe matches the MLP on balanced accuracy.** The MLP ranks slightly better (AUROC +0.012), but that evidence is borderline and does not survive correction for testing 3 metrics. Either can serve as the image-only reference; the MLP is used for P3 because the fusion models share its training procedure.
+3. **The earlier v1 validation figure (balanced accuracy 0.690) was optimistic.** It used the same validation set for epoch selection and reporting, and trained on 6,400 rather than about 4,800 images. The cross-validated estimate for the same head is about 0.62.
+4. **Implication for P3:** the fold SD of balanced accuracy is about 0.025–0.039, and only 5 independent folds are available. Small fusion gains of 1–2 points may therefore not reach significance. P3 should report effect sizes with CIs and per-class changes, not only p-values. This is an inference, to be checked against the actual SD of the paired differences in P3.
+5. **Calibration:** class-weighted training leaves the MLP poorly calibrated (ECE 0.13). This is secondary to the research question and is recorded for completeness.
+
+### Caveats
+
+- Development-pool CV only; no test-set numbers exist yet.
+- Splits are lesion-disjoint, not patient-disjoint (HAM10000 has no patient IDs).
+- Each CV model trains on 3 of 5 folds (about 4,800 images), so absolute scores are slightly pessimistic relative to a model trained on all 8,005.
+
+### Review record
+
+Before these runs were produced, the P1 + P2 code went through an adversarial review: 4 lenses (leakage/protocol, statistics, correctness, reproducibility), each checked by a skeptic. No leakage or protocol bug was found. The confirmed issues were fixed in `9df863b`:
+
+- seed repeats were being counted as independent CV pairs in the t-test;
+- probabilities were saved with too few decimals to re-score AUROC and log loss;
+- the fold file was not checked against its manifest hash;
+- git failures were reported as a clean tree.
+
+The trainer reproduces the v1 MLP exactly (`python scripts/run_baselines.py --check-v1`).
