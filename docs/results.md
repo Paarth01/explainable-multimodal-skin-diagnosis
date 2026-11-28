@@ -290,3 +290,34 @@ These mix backbone and fusion effects by design.
   - attention − fusion_image
   - concat − fusion_image
   - attention − concat
+
+### P3b pre-registration amendment (before any CNN result)
+
+An adversarial review of the P3b code (3 lenses, each checked by a skeptic) found one real bug, fixed before any EfficientNet feature was saved.
+
+1. **EfficientNet-B0 normalisation bug (high).**
+   - **The cause.** The Hugging Face `EfficientNetImageProcessor` has `include_top=True` and divides by `image_std` (≈ 0.479) twice. Its effective normalisation is therefore (x − mean) / std², which is standard ImageNet normalisation (std 0.229 / 0.224 / 0.225). The first extractor divided only once, so EfficientNet would have received inputs at about 0.47× the expected scale.
+   - **What happened to the run.** The extraction was stopped at 1,616 of 6,400 training images. No EfficientNet file was ever written.
+   - **The fix.** Normalisation now runs through each model's own processor, with resize, crop and rescale disabled. A test checks that every backbone's effective normalisation is ImageNet's.
+   - **ResNet-50** features (extracted at `285180e`) were verified identical to ResNet-50's native normalisation and are kept.
+   - The earlier statement that each model got "its native normalisation, because the weights expect std ≈ 0.479" was wrong. Every backbone now gets the same pixels **and** effectively the same ImageNet normalisation.
+2. **Scope.**
+   - The CNN baselines are frozen-feature probes, trained with the identical FusionNet head and recipe. Conclusions do not extend to fine-tuned CNNs, which were not run because the project is CPU-only.
+   - A primary "improvement" is a system-level result. Attributing it to backbone or to fusion comes only from the exploratory decomposition, and P3b does not change the status of H1.
+3. **Capacity.** The head width (d = 128) and the recipe are identical across backbones, but the image encoder's input layer scales with the embedding dimension. Parameter counts (fusion_image / concat / attention):
+
+   | Backbone | fusion_image | concat | attention |
+   |---|---|---|---|
+   | DINOv2 (768) | 107,143 | 135,175 | 176,903 |
+   | EfficientNet-B0 (1,280) | 172,679 | 200,711 | 242,439 |
+   | ResNet-50 (2,048) | 270,983 | 299,015 | 340,743 |
+
+   The extra capacity goes to the CNN baselines.
+4. **Added secondary contrasts:**
+   - dinov2/attention − dinov2/fusion_image, which completes the decomposition of each primary contrast into a fusion term plus a backbone term;
+   - like-for-like comparisons for each CNN *b*: dinov2/attention − *b*/attention and dinov2/concat − *b*/concat.
+
+   A formal backbone × fusion interaction test is not run: with df = 4 it would be uninformative. The within-backbone fusion effects are reported side by side instead.
+5. **Provenance safeguards.**
+   - `compare()` now refuses to pair results produced with different fold files, and records the fold hash.
+   - The runner verifies each backbone's embeddings against their manifest SHA-256 before training, and records model revision, weight hash and extraction commit in every `results.json`.

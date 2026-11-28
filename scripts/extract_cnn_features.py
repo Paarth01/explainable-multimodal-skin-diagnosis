@@ -23,7 +23,8 @@ import torch
 import transformers
 from huggingface_hub import hf_hub_download
 
-from src.feature_extraction.cnn_extractor import BACKBONES, GEOMETRY, extract, load_backbone, load_geometry_processor
+from src.feature_extraction.cnn_extractor import (BACKBONES, GEOMETRY, extract, load_backbone, load_geometry_processor,
+                                                  normalisation_record)
 from src.training.cv import environment
 
 
@@ -56,11 +57,11 @@ def main() -> None:
     geometry = load_geometry_processor()
     for name in args.backbones:
         spec = BACKBONES[name]
-        model, mean, std = load_backbone(name)
+        model, proc = load_backbone(name)
         weights = hf_hub_download(spec["repo"], spec["weights_file"], revision=spec["revision"], local_files_only=True)
         for part in args.partitions:
             frame = pd.read_csv(args.manifest_dir / f"image_manifest_{part}.csv")
-            feats = extract(frame, args.images_dir, name, geometry, model, mean, std, batch_size=args.batch_size)
+            feats = extract(frame, args.images_dir, name, geometry, model, proc, batch_size=args.batch_size)
 
             stem = args.output_dir / f"{name}_{part}"
             tmp = Path(f"{stem}_embeddings.tmp.npy")
@@ -76,7 +77,7 @@ def main() -> None:
                 "representation": "pooler_output (global average pool), ImageNet classifier removed",
                 "geometry": f"{GEOMETRY['repo']}@{GEOMETRY['revision']} processor without normalisation "
                             "(shortest edge 256 bicubic, centre crop 224, rescale 1/255): same pixels as DINOv2 features",
-                "normalisation": {"mean": mean.tolist(), "std": std.tolist(), "source": "model preprocessor_config.json"},
+                "normalisation": normalisation_record(proc), "batch_size": args.batch_size, "num_threads": args.num_threads,
                 "rows": len(frame), "embedding_dimension": spec["dim"], "dtype": "float32", "device": "cpu",
                 "transformers": transformers.__version__, "environment": environment(),
                 "embeddings_sha256": sha256(f"{stem}_embeddings.npy"),

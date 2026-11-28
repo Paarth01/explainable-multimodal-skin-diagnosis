@@ -21,10 +21,16 @@ Pre-registered analysis (fixed before any CNN result existed):
       resnet50 - efficientnet_b0 (fusion_image arms)
     fusion effect within each CNN backbone b: b/attention - b/fusion_image,
       b/concat - b/fusion_image, b/attention - b/concat
+    (amendment, before any result) dinov2/attention - dinov2/fusion_image, and
+      like-for-like dinov2/attention - b/attention, dinov2/concat - b/concat
+  Scope: CNN baselines are frozen-feature probes under the identical head and
+  recipe; conclusions do not extend to fine-tuned CNNs. A primary "improvement"
+  is a system-level result and does not change the status of H1.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -48,8 +54,27 @@ SECONDARY = [
     ("dinov2/fusion_image", "resnet50/fusion_image"),
     ("dinov2/fusion_image", "efficientnet_b0/fusion_image"),
     ("resnet50/fusion_image", "efficientnet_b0/fusion_image"),
+    ("dinov2/attention", "dinov2/fusion_image"),  # P3 term of the primary decomposition (amendment)
 ] + [(f"{b}/{x}", f"{b}/{y}") for b in CNN_BACKBONES
-     for x, y in (("attention", "fusion_image"), ("concat", "fusion_image"), ("attention", "concat"))]
+     for x, y in (("attention", "fusion_image"), ("concat", "fusion_image"), ("attention", "concat"))] + [
+    (f"dinov2/{arm}", f"{b}/{arm}") for b in CNN_BACKBONES for arm in ("attention", "concat")  # like-for-like (amendment)
+]
+
+
+def verified_features(backbone: str) -> dict:
+    """Check train/validation embeddings against their manifests; return the provenance to record."""
+    feat_dir = ROOT / "data" / "processed" / "HAM10000" / "image_features"
+    record = {}
+    for part in ("train", "validation"):
+        manifest = json.loads((feat_dir / f"{backbone}_{part}_manifest.json").read_text())
+        actual = hashlib.sha256((feat_dir / f"{backbone}_{part}_embeddings.npy").read_bytes()).hexdigest()
+        if actual != manifest["embeddings_sha256"]:
+            raise ValueError(f"{backbone}_{part}_embeddings.npy does not match its manifest SHA-256")
+        record[part] = {"embeddings_sha256": actual, "model_revision": manifest["model_revision"],
+                        "weights_sha256": manifest["weights_sha256"],
+                        "extracted_at_commit": manifest["environment"]["git_commit"],
+                        "normalisation": manifest["normalisation"]}
+    return record
 
 
 def load_results(p3_dir: Path, out_dir: Path) -> dict:
@@ -79,13 +104,15 @@ def main() -> None:
     if existing:
         sys.exit(f"Results already exist for {existing}; refusing to overwrite. Use a new --out-dir.")
 
+    provenance = {b: verified_features(b) for b in args.backbones}  # fail fast, before any training
     for backbone in args.backbones:
         dev = load_dev(backbone=backbone)
         folds = load_folds(dev)
         fold_data = [prepare_fold(dev, folds, k) for k in range(int(folds.max()) + 1)]
         for arm in args.arms:
             mode, reliability_mask, mask_p, clinical_off = ARMS[arm]
-            config = {"backbone": backbone, "embedding_dim": int(dev.x_img.shape[1]), "mode": mode,
+            config = {"backbone": backbone, "embedding_dim": int(dev.x_img.shape[1]),
+                      "features": provenance[backbone], "mode": mode,
                       "reliability_mask": reliability_mask, "mask_p": mask_p, "clinical_off": clinical_off,
                       "d": D, "heads": HEADS, **RECIPE, "loss": "class-weighted cross-entropy",
                       "selection": "early stopping on inner-fold macro-F1"}

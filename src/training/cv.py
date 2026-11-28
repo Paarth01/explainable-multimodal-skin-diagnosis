@@ -172,6 +172,9 @@ def compare(a: dict, b: dict, metric: str) -> dict:
     runs_b = {(r["seed"], r["fold"]): r for r in b["runs"]}
     if runs_a.keys() != runs_b.keys():
         raise ValueError(f"{a['experiment']} and {b['experiment']} were run on different (seed, fold) sets")
+    folds_a, folds_b = a["environment"].get("cv_folds_sha256"), b["environment"].get("cv_folds_sha256")
+    if folds_a and folds_b and folds_a != folds_b:
+        raise ValueError(f"{a['experiment']} and {b['experiment']} used different fold files")
     seeds = sorted({s for s, _ in runs_a})
     folds = sorted({f for _, f in runs_a})
     diff = {key: runs_a[key]["metrics"][metric] - runs_b[key]["metrics"][metric] for key in runs_a}
@@ -181,5 +184,6 @@ def compare(a: dict, b: dict, metric: str) -> dict:
     n_test = float(np.mean([r["n_outer"] for r in a["runs"]]))
     return {"a": a["experiment"], "b": b["experiment"], "metric": metric,
             "a_commit": a["environment"]["git_commit"], "b_commit": b["environment"]["git_commit"],
+            "cv_folds_sha256": folds_a or folds_b,
             "fold_differences": fold_diffs, "mean_within_fold_seed_sd": seed_sd, "n_seeds": len(seeds),
             **corrected_resampled_ttest(fold_diffs, n_train=n_train, n_test=n_test)}

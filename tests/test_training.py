@@ -31,7 +31,7 @@ class TestTrainer(unittest.TestCase):
 def fake_results(name, score_by_fold, seeds=(0, 1, 2)):
     runs = [{"seed": s, "fold": f, "n_train": 4800, "n_outer": 1600, "metrics": {"balanced_accuracy": v}}
             for s in seeds for f, v in enumerate(score_by_fold)]
-    return {"experiment": name, "environment": {"git_commit": "abc"}, "runs": runs}
+    return {"experiment": name, "environment": {"git_commit": "abc", "cv_folds_sha256": "same"}, "runs": runs}
 
 
 class TestCompare(unittest.TestCase):
@@ -43,6 +43,12 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(r["df"], 4)
         np.testing.assert_allclose(r["fold_differences"], [0.02, 0.01, 0.04, 0.01, 0.01])
         self.assertEqual(r["mean_within_fold_seed_sd"], 0.0)
+
+    def test_different_fold_files_rejected(self):
+        a, b = fake_results("a", [0.6] * 5), fake_results("b", [0.6] * 5)
+        a["environment"]["cv_folds_sha256"], b["environment"]["cv_folds_sha256"] = "x1", "x2"
+        with self.assertRaisesRegex(ValueError, "different fold files"):
+            compare(a, b, "balanced_accuracy")
 
     def test_mismatched_runs_rejected(self):
         a = fake_results("a", [0.6] * 5)
