@@ -50,8 +50,11 @@ def attention_summary(model: FusionNet, split) -> dict:
     }
 
 
-def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool):
-    """fit_predict for run_cv: train a FusionNet on fold.train, early-stop on fold.inner, predict fold.outer."""
+def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool, extra=None):
+    """fit_predict for run_cv: train a FusionNet on fold.train, early-stop on fold.inner, predict fold.outer.
+
+    ``extra(model, fd) -> dict`` (optional) adds evaluation-only results to the run info (P4).
+    """
     def fit_predict(fd, seed):
         def make():
             return FusionNet(fd.train.clin_names, mode, reliability_mask=reliability_mask, mask_p=mask_p,
@@ -63,6 +66,8 @@ def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool)
         info["age_fill"] = fd.age_fill
         if mode == "attention":
             info["attention_on_outer"] = attention_summary(model, fd.outer)
+        if extra is not None:
+            info.update(extra(model, fd))
         return predict_proba(model, (fd.outer.x_img, fd.outer.x_clin)), info
     return fit_predict
 

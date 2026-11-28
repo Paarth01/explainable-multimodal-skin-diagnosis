@@ -435,3 +435,42 @@ Pooled out-of-fold results, seed 0, with lesion-grouped 95% CI:
   - The evidence does not exclude a gain at or above the 2-point SESOI.
 - **Objective 6** (CNN baselines under identical settings): completed with frozen-feature probes. The proposed system beats them on development-pool CV, and the gain comes mainly from the DINOv2 backbone.
 - **Still to run:** the missing-metadata robustness experiment (P4) and the final, single test-set evaluation.
+
+## P4 — Robustness to missing, unknown and unseen metadata: pre-registered plan (written before the full P4 run)
+
+**Question.** This tests the reliability extension; it is not part of the synopsis. P3 found no clean-data effect of masking augmentation or of the reliability mask. P4 asks whether they matter when metadata is degraded at inference time.
+
+**Models.** The 8 metadata-using P3 DINOv2 arms:
+- concat, gated, attention;
+- concat_maskaug, gated_maskaug, attention_maskaug;
+- attention_relmask, gated_relmask.
+
+Each is retrained with identical code and seeds. Its configuration is read from `runs/p3_fusion/<arm>/results.json`, so the clean predictions must reproduce P3 exactly; this is checked and reported. The image-only reference is P3 `fusion_image`, which metadata cannot affect.
+
+**Degradation** (`src/evaluation/degradation.py`, evaluation only, never used in training):
+- **Method.** The evaluation fold's *raw* metadata is modified and re-encoded with that fold's own fitted clinical preprocessor, exactly as real inference input would be.
+- **States.** The three states stay separate, as the P3 amendment requires:
+  - *missing*: value absent (NaN). Encoded as the training median for age and `__MISSING__` for sex and site.
+  - *unknown*: recorded as "unknown" (`__UNKNOWN__`). Age has no unknown state, so age is set missing.
+  - *unseen*: a category never seen in training (`__UNSEEN__`); age is set missing.
+
+  In every state the reliability flag is 0.
+- **Conditions.** Joint MCAR degradation of age, sex and site at 25 / 50 / 75 / 100% in each state, plus single-feature 100% conditions (age; sex × 3 states; site × 3 states). That is 19 conditions.
+- **Pairing.** The mask seed depends only on (fold, condition, draw), so every model and training seed sees identical degraded inputs. Partial rates average 5 mask draws.
+
+**Primary** (H2: does reliability conditioning help beyond masking augmentation? Same rule as P3: intersection–union on balanced accuracy and macro-F1, Holm across the 3 comparisons within each metric, SESOI 0.02, AUROC descriptive):
+1. attention_relmask − attention_maskaug at 100% joint degradation, state *missing*
+2. the same, state *unknown*
+3. the same, state *unseen*
+
+**Secondary** (exploratory, uncorrected):
+- gated_relmask − gated_maskaug at 100% joint degradation, for each state.
+- Every arm at 100% joint degradation minus fusion_image on clean data (H3, graceful degradation). Labelled descriptively as "non-inferior" when the 95% CI lower bound is above −0.02.
+
+**Descriptive:** degradation curves for every arm, rate and state, and the single-feature conditions.
+
+**Expectations, stated before the run:**
+- With every flag 0, gated_relmask equals its own image path, so its 100% results must be identical across states. attention_relmask must also be state-invariant at 100%.
+- Models that never saw a state in training may degrade more in that state. The `__MISSING__` and `__UNSEEN__` one-hot columns never occur in clean training data unless masking augmentation is used, and `__UNSEEN__` never occurs even with it.
+
+**Transparency note:** a seed-0 smoke run of `gated_relmask` alone (temporary folder, not kept) was seen before this plan was committed. The comparisons above were fixed in `scripts/run_robustness.py` before that smoke run and are not changed here.
