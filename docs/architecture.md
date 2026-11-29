@@ -163,7 +163,7 @@ The single execution is recorded in `runs/p5_test/attempt_1/`.
 
 ## 9. Explainability (P6; `src/explain/xai.py`, `scripts/run_xai.py`)
 
-All explanations are on development data and out-of-fold, for the proposed attention model.
+All P6 explanations are on development data and out-of-fold, for the proposed attention model. The prototype (§9.1) explains the saved 15-member ensemble for any input image; for a development image this is in-sample, because 9 of the 15 members trained on it.
 
 | Method | Level | What it shows | Verdict (P6) |
 |---|---|---|---|
@@ -172,6 +172,27 @@ All explanations are on development data and out-of-fold, for the proposed atten
 | **Deletion / insertion** | evaluation | Area under the target-probability curve as blocks are removed or revealed, against a random ordering | Used to test occlusion and EigenCAM |
 | **Randomisation check** | evaluation | Occlusion maps from an untrained head should differ | Occlusion passes; this shows only that the maps depend on the trained head |
 | **EigenCAM** | backbone, class-agnostic | First principal component of the DINOv2 patch tokens | Not shown to be faithful; sign weakly determined; no agreement with occlusion. Use only as a backbone visualisation. |
+
+### 9.1 Saved ensemble and single-case prototype
+
+**The saved ensemble.** `scripts/save_attention_ensemble.py` rebuilds the 15 attention members. Each must reproduce P3 bit for bit before the ensemble is saved to `artifacts/attention_ensemble/` (`src/models/ensemble.py`). The folder contains:
+- the weights;
+- each fold's image scaler (JSON) and clinical encoder;
+- each fold's 50-row Shapley background (P6 background A);
+- a SHA-256 manifest.
+
+The ensemble is written to an `.unverified` folder and renamed only after a reload reproduces every member exactly. The ensemble probability is the mean of the 15 members, as in P5.
+
+**The prototype.** `scripts/diagnose.py` handles one image plus age, sex and site:
+- **Inputs.** The image goes through DINOv2 at the pinned revision, using the full image plus 64 occluded copies. "Unknown" sex or site is recoded as missing by default.
+- **Explanations** (`src/explain/diagnose.py`, computed for the ensemble):
+  - exact grouped Shapley values: the mean of each member's values against its own background;
+  - occlusion for the predicted class;
+  - EigenCAM.
+- **Report.** `report.md`, `report.json` and `figure.png`, with caveats.
+- **Checks.**
+  - Development images are recognised by matching the CLS embedding to the cache.
+  - For these, the held-out member is checked against its saved P3 prediction using the recorded metadata, with the P6 tolerances.
 
 ## 10. Reproducibility and integrity safeguards
 
@@ -197,7 +218,7 @@ All explanations are on development data and out-of-fold, for the proposed atten
 - **Process.**
   - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
   - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.
-  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5, P6 and P7 the raw results were committed first, and the audited write-up followed in a separate commit.
+  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5–P8 the raw results were committed first, and the audited write-up followed in a separate commit.
   - **Audits.** The write-ups were audited from P3 onward.
 
 ## 11. Module map
@@ -217,3 +238,5 @@ All explanations are on development data and out-of-fold, for the proposed atten
 | `src/evaluation/degradation.py` | P4 degradation conditions and paired masks |
 | `src/evaluation/final_test.py` | P5 label-free test loading, member inputs, bootstrap weights, paired statistics |
 | `src/explain/xai.py` | EigenCAM, occlusion, deletion/insertion, exact grouped Shapley, overlays |
+| `src/explain/diagnose.py` | Single-case ensemble explanation (probabilities, Shapley, occlusion, EigenCAM) and metadata preparation for the prototype |
+| `src/models/ensemble.py` | Save/load a hashed CV ensemble with per-fold scalers, clinical encoders and Shapley backgrounds |

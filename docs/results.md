@@ -192,7 +192,7 @@ Macro AUROC is descriptive only and not part of the decision rule:
 
 1. **The proposed attention fusion is not shown to improve on image-only, and it is not shown to be better than plain concatenation.**
    - Against image-only, the CIs span −2.5 to +3.8 points (balanced accuracy) and −2.9 to +5.2 points (macro-F1). The data neither support nor exclude a meaningful gain.
-   - Against concatenation, every point estimate favours concatenation: −1.4 balanced accuracy, −1.2 macro-F1, −1.2 AUROC. Four of 5 folds favour concatenation on balanced accuracy. The CI upper limits (+0.022 on both metrics) only just exceed the 0. *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)*02 SESOI, so a meaningful advantage for attention is not formally excluded. Under the pre-registered rule this is "inconclusive", not "worse".
+   - Against concatenation, every point estimate favours concatenation: −1.4 balanced accuracy, −1.2 macro-F1, −1.2 AUROC. Four of 5 folds favour concatenation on balanced accuracy. *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)* The CI upper limits (+0.022 on both metrics) only just exceed the 0.02 SESOI, so a meaningful advantage for attention is not formally excluded. Under the pre-registered rule this is "inconclusive", not "worse".
    - **Per the synopsis's own commitment, this is a negative or inconclusive result and must be reported as such.**
 2. **The most consistent effect is metadata through simple concatenation**, but it does not meet the pre-registered bar.
    - concat − fusion_image is positive in all 5 folds (balanced accuracy +0.013 to +0.037).
@@ -1389,3 +1389,211 @@ All of P8 is **post-hoc and descriptive**. No decision depends on it, and nothin
 - the completeness check's description of what the run records contain;
 - the 2026-11-28 audit's data facts;
 - during the accidental regeneration recorded in provenance.md, the class counts of a split that is not the project's.
+
+## P8 — Supplementary descriptive analyses: results (`runs/p8_supplementary/`, code `9ecb5d4`)
+
+### Run record
+
+- **Run.** `scripts/run_p8_supplementary.py` at `9ecb5d4`, with a clean tree (recorded in `results.json`). It trained nothing and took about 12 seconds. The raw outputs were committed (`c0534d3`) before this write-up.
+- **Data.** Development data, plus the P5 results already stored in `runs/p5_test/attempt_1/results.json`. No test label or lock file was read.
+- **Status.** Everything here is **post-hoc and descriptive**, and no pre-registered conclusion changes.
+- **Prototype.** The saved attention ensemble (`artifacts/attention_ensemble/`) and the prototype demos are described in README.md, "Single-case prototype".
+
+### A. Metrics not reported before (development CV, mean over 15 runs; SDs in `results.json`)
+
+| Arm | Accuracy | Macro precision | Macro-F1 | Weighted F1 | Brier | Log loss |
+|---|---|---|---|---|---|---|
+| DINOv2 image-only | 0.754 | 0.572 | 0.590 | 0.766 | 0.368 | 0.853 |
+| DINOv2 metadata-only | 0.484 | 0.250 | 0.218 | 0.538 | 0.730 | 1.587 |
+| DINOv2 concat | 0.772 | 0.598 | 0.614 | 0.783 | 0.339 | 0.767 |
+| DINOv2 attention (proposed) | 0.764 | 0.590 | 0.602 | 0.777 | 0.370 | 0.914 |
+| DINOv2 attention_relmask | 0.759 | 0.581 | 0.599 | 0.772 | 0.370 | 0.872 |
+| ResNet-50 image-only | 0.716 | 0.488 | 0.503 | 0.729 | 0.427 | 1.085 |
+| EfficientNet-B0 image-only | 0.732 | 0.507 | 0.517 | 0.743 | 0.408 | 1.012 |
+
+**Per-class precision / recall / F1 of the proposed model** (development CV, mean over 15 runs):
+
+| | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| Precision | 0.44 | 0.60 | 0.56 | 0.53 | 0.42 | 0.94 | 0.64 |
+| Recall | 0.49 | 0.66 | 0.61 | 0.53 | 0.57 | 0.85 | 0.70 |
+| F1 | 0.45 | 0.63 | 0.58 | 0.52 | 0.48 | 0.89 | 0.66 |
+
+**t-statistics** of the pre-registered comparisons (corrected resampled t-test, df = 4; the p-values are those already reported):
+- **P3**, balanced accuracy / macro-F1:
+  - attention − fusion_image: t = 0.57 / 0.78;
+  - attention − concat: −1.09 / −0.97;
+  - concat − fusion_image: 2.89 / 2.71.
+- **P3b**, balanced accuracy / macro-F1:
+  - attention − ResNet-50: 4.84 / 4.75;
+  - attention − EfficientNet-B0: 8.91 / 5.58.
+
+**Confusion matrices.** `figures/cm_cv_*.png` show them pooled over the 15 runs and normalised by row.
+
+### B. Fused models against metadata-only (post-hoc, uncorrected; development CV)
+
+| Comparison | Balanced accuracy | Macro-F1 |
+|---|---|---|
+| attention − metadata-only | +0.329 [+0.306, +0.353], t = 39.0 | +0.384 [+0.350, +0.417], t = 31.8 |
+| concat − metadata-only | +0.344 [+0.309, +0.379], t = 27.6 | +0.395 [+0.375, +0.416], t = 53.5 |
+| image-only − metadata-only | +0.323 [+0.297, +0.349], t = 34.2 | +0.372 [+0.333, +0.412], t = 26.1 |
+
+All p < 0.0001 (df = 4). Every DINOv2 image-based model tested is far above metadata-only. This completes the image-only / metadata-only / fused ablation named in synopsis Objective 6. The CNN image-only models were not tested against metadata-only. Their mean gap is about +0.23 to +0.24 in balanced accuracy, and +0.28 to +0.30 in macro-F1.
+
+### C. Stored P5 test metrics (15-member ensembles; computed in P5, nothing re-evaluated)
+
+| Arm | Accuracy | Brier | Log loss | mel precision / recall / F1 | Member-level ECE (mean ± SD) |
+|---|---|---|---|---|---|
+| DINOv2 image-only | 0.786 | 0.292 | 0.556 | 0.44 / 0.60 / 0.51 | 0.123 ± 0.014 |
+| DINOv2 metadata-only | 0.463 | 0.733 | 1.610 | 0.21 / 0.16 / 0.18 | 0.179 ± 0.070 |
+| DINOv2 concat | 0.795 | 0.286 | 0.552 | 0.44 / 0.62 / 0.52 | 0.109 ± 0.028 |
+| DINOv2 attention (proposed) | 0.793 | 0.287 | 0.560 | 0.44 / 0.63 / 0.52 | 0.145 ± 0.015 |
+| DINOv2 attention_relmask | 0.790 | 0.290 | 0.559 | 0.44 / 0.61 / 0.51 | 0.130 ± 0.020 |
+| ResNet-50 image-only | 0.757 | 0.331 | 0.671 | 0.41 / 0.56 / 0.47 | 0.134 ± 0.037 |
+| EfficientNet-B0 image-only | 0.765 | 0.322 | 0.636 | 0.40 / 0.52 / 0.46 | 0.143 ± 0.022 |
+
+**Per-class test precision / recall / F1 of the proposed ensemble** (from the stored confusion matrix; `figures/cm_test_dinov2_attention.png`):
+
+| | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| Precision | 0.52 | 0.71 | 0.60 | 0.63 | 0.44 | 0.95 | 0.93 |
+| Recall | 0.52 | 0.70 | 0.74 | 0.48 | 0.63 | 0.85 | 0.87 |
+| F1 | 0.52 | 0.70 | 0.67 | 0.55 | 0.52 | 0.90 | 0.90 |
+| n | 71 | 115 | 213 | 25 | 210 | 1,343 | 31 |
+| Recall 95% CI (stored, lesion-grouped bootstrap) | [0.37, 0.67] | [0.59, 0.80] | [0.67, 0.81] | [0.24, 0.75] | [0.55, 0.72] | [0.83, 0.88] | [0.74, 0.97] |
+
+**Reading these.**
+- Melanoma precision is low for every image-based model (0.40–0.44 on test; metadata-only 0.21). Between 56% and 60% of the images they predict as melanoma are not melanoma, mostly nv and bkl.
+- For the metadata arms at 50% joint degradation, the stored SD across the 5 mask draws is at most 0.011 in balanced accuracy (concat, "unknown"), so a single draw would have given the same picture.
+
+### D. Performance by acquisition source (development out-of-fold, mean over seeds)
+
+The table shows balanced accuracy over the classes with at least 10 images in that source; those classes differ between sources, so the values are not comparable across rows.
+
+| Source (images) | Image-only: accuracy / balanced accuracy | Attention: accuracy / balanced accuracy | mel recall (image-only / attention) | n mel |
+|---|---|---|---|---|
+| rosendahl (1,760) | 0.519 / 0.490 | 0.527 / 0.496 | 0.54 / 0.52 | 287 |
+| vidir_modern (2,687) | 0.669 / 0.600 | 0.684 / 0.605 | 0.60 / 0.61 | 548 |
+| vidir_molemax (3,203) | 0.964 / 0.675 | 0.970 / 0.698 | **0.11 / 0.12** | 19 |
+| vienna_dias (355) | 0.654 / 0.666 | 0.695 / 0.668 | 0.67 / 0.61 | 49 |
+
+- **rosendahl is the hardest source for every model.** It holds most akiec and many bcc images. nv, bkl and df recall are lowest there. For image-only, nv recall is 0.49 against 0.67–0.98 elsewhere, bkl recall 0.50 against 0.66–0.75, and df recall 0.25 against 0.56–0.70. (mel and akiec are worse in other sources: mel in vidir_molemax, akiec in vidir_modern.) (Balanced accuracy is not compared across rows, because the listed classes differ.)
+- **vidir_molemax melanomas are almost all missed** by every model: recall 0.11–0.14 across image-only, concat, attention and attention_relmask, on 19 images. The source is 94% nv, and the models apparently label its images nv.
+
+  The models label these melanomas nv: image-only predicts nv for 48 of the 57 seed-level predictions (19 images × 3 seeds; from the P3 predictions). Image-only fails in the same way, so metadata handling does not cause this, and none of the metadata arms tested removes it.
+
+  A source shortcut (acquisition differences visible in the images) is one possible explanation; these melanomas may also simply look like nevi. P8 tests neither cause.
+
+### E. Melanoma sensitivity at fixed specificity (development CV, per (seed, fold) ROC)
+
+| Arm | Sensitivity at specificity 0.80 (mean ± SD) | at 0.90 |
+|---|---|---|
+| DINOv2 image-only | 0.739 ± 0.028 | 0.572 ± 0.023 |
+| DINOv2 concat | 0.759 ± 0.037 | 0.591 ± 0.046 |
+| DINOv2 attention | 0.735 ± 0.029 | 0.566 ± 0.036 |
+| ResNet-50 image-only | 0.655 ± 0.040 | 0.476 ± 0.048 |
+| EfficientNet-B0 image-only | 0.690 ± 0.050 | 0.526 ± 0.051 |
+
+Exploratory comparisons (uncorrected; folds favouring the first model, out of 5):
+
+| Comparison | at specificity 0.80 | at specificity 0.90 |
+|---|---|---|
+| attention − image-only | −0.004 [−0.050, +0.042], p = 0.82 (2/5) | −0.006 [−0.064, +0.052], p = 0.79 (2/5) |
+| attention − concat | −0.024 [−0.044, −0.004], p = 0.027 (0/5) | −0.024 [−0.066, +0.017], p = 0.18 (1/5) |
+| concat − image-only | +0.020 [−0.018, +0.058], p = 0.22 (4/5) | +0.018 [−0.064, +0.101], p = 0.57 (3/5) |
+| attention − ResNet-50 | +0.080 [+0.038, +0.122], p = 0.006 (5/5) | +0.090 [+0.043, +0.137], p = 0.006 (5/5) |
+| attention − EfficientNet-B0 | +0.045 [−0.037, +0.128], p = 0.20 (5/5) | +0.040 [−0.067, +0.147], p = 0.36 (3/5) |
+
+The operating point is set on the evaluated fold itself. These values describe how well each model ranks melanoma, not a threshold that could be deployed.
+
+### F. Naturally incomplete records (development out-of-fold, mean over seeds)
+
+203 images have age missing or sex/site recorded "unknown": 172 nv, 18 bkl, 8 mel (too few to report recall) and 5 bcc.
+
+| Arm | Accuracy (subgroup / complete) | Balanced accuracy over nv and bkl (subgroup) | nv recall (subgroup) | bkl recall (subgroup) |
+|---|---|---|---|---|
+| image-only | 0.772 / 0.753 | 0.731 | 0.79 | 0.67 |
+| concat | 0.851 / 0.770 | 0.746 | 0.92 | 0.57 |
+| attention | 0.842 / 0.762 | 0.781 | 0.90 | 0.67 |
+| attention_relmask | 0.798 / 0.758 | 0.714 | 0.84 | 0.59 |
+
+On these records, concat and attention call nv much more often than image-only does: nv recall 0.92 and 0.90, against 0.79. That is the learned "unknown ⇒ nv" association at work on natural data. Here it happens to raise accuracy, because the subgroup is 85% nv. P4 and P5 showed its cost for melanomas.
+
+### G. Case studies (development data; `figures/case_*.png`, `case_studies.csv`)
+
+**The P6 figure images.** For each of the 7, one figure now shows:
+- the 224 crop, EigenCAM and the occlusion map;
+- that image's exact grouped Shapley values for the predicted class (seed-0 out-of-fold member, background A);
+- its metadata and top-3 probabilities.
+
+Examples:
+- **ISIC_0026963 (melanoma).** Predicted akiec (0.51).
+  - The image contributes +0.33 and site "face" adds +0.13 towards akiec. In the development pool the face is the most common akiec site, 81 of 256 (computed from the development metadata).
+  - The metadata does not cause the miss. This member gives mel only 0.05, with bkl 0.44 as runner-up, and the image-only model predicts bkl in all 3 seeds.
+  - The seed-1 attention member predicts mel (0.47).
+- **ISIC_0026395 (bcc).** Predicted nv (0.80). The image contributes only +0.16, and age adds +0.08.
+- **The confident cases** (akiec, df, vasc and bkl, p ≥ 0.999). The image carries most of the attribution: 0.94–1.00 for akiec, df and vasc, and 0.78 for bkl, whose "unknown" site and sex add +0.04 towards bkl (site +0.03, sex +0.01).
+
+**Unknown-site melanomas** (all 6 in the development pool; seed-0 out-of-fold member, background A):
+- **Effect of the site code.** The site's Shapley value pushes *away* from melanoma in all 6 (−0.039 to −0.399) and towards nv in all 6 (+0.015 to +0.149).
+- **Predictions.** The member predicts melanoma for 2 of them and misclassifies 4: one as nv and three as bkl.
+- **The largest case.** For ISIC_0026622, the site code removes 0.40 from p(mel), and the image is predicted bkl.
+
+These are single-case illustrations of the P4–P6 finding, not new evidence about its size.
+
+**Caveats**, also printed on the figures:
+- The Shapley values come from one member (seed 0) and one background. P6 found a median 35–45% change in metadata values between backgrounds.
+- EigenCAM is class-agnostic.
+- 5 of the 7 occlusion panels are uninformative: the predictions are saturated, or no single block lowers the target probability (P6 §3).
+- The 6 unknown-site melanomas come from 4 lesions.
+
+### H. Figures for the report (`runs/p8_supplementary/figures/`)
+
+- **Confusion matrices.** For the proposed model and the three image-only models, both pooled from development CV (`cm_cv_*`) and from the stored test ensembles (`cm_test_*`).
+- **Learning curves.** Inner-fold macro-F1 by epoch for image-only, concat and attention (`learning_curves_select_macro_f1.png`).
+- **Shapley shares.** Share of total |Shapley| by true class (`shapley_share_by_class.png`).
+- **P4 degradation curves.** One per state, against the image-only line (`p4_degradation_{missing,unknown,unseen}.png`).
+- **Case studies.** The 7 figures described in G.
+
+### I. Data-card statistics
+
+Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](clinical_feature_contract.md):
+- source and diagnosis-type cross-tables (data card);
+- unknown/missing counts by source (data card);
+- the never-active and redundant clinical columns (contract);
+- the near-duplicate proxy across folds: 0 pairs ≥ 0.99, 1 pair ≥ 0.97 and 325 pairs ≥ 0.95.
+
+### What can and cannot be concluded
+
+1. **The extra metrics tell the same story as the primary ones.** In development CV, concat and attention differ from image-only by at most 0.03 in accuracy, macro precision, macro-F1, weighted F1 and Brier score. DINOv2 is clearly ahead of both CNNs.
+   - Melanoma precision is low for every image-based model: 0.37–0.43 in CV and 0.40–0.44 on test, against 0.42 and 0.44 for the proposed model.
+   - Metadata-only is far below every DINOv2 image model (post-hoc, +0.32 to +0.34 balanced accuracy).
+2. **Performance varies strongly by acquisition source**, far more than between the DINOv2 fusion arms. For example, melanoma recall is 0.11–0.14 in vidir_molemax, against 0.51–0.67 in the other sources (19 vidir_molemax melanomas).
+   - This is a generalisation risk of the dataset, not of the fusion method. It is possibly a source shortcut; the cause is not shown.
+   - The CNNs were not analysed by source.
+3. **Melanoma sensitivity at 0.80 specificity is 0.735–0.759 for the DINOv2 models**, against 0.655–0.690 for the CNNs.
+   - attention − ResNet-50 is +0.08 (exploratory, p = 0.006, 5/5 folds).
+   - No fusion arm beats image-only.
+   - attention − concat is −0.024 at 0.80 specificity (uncorrected p = 0.027; concat ahead in all 5 folds). This is exploratory and unadjusted:
+     - It is one of 10 exploratory tests in section E.
+     - At 0.90 specificity the same contrast is not significant (p = 0.18; concat ahead in 4 of 5 folds).
+     - It uses the P3 runs, whose balanced-accuracy attention − concat estimate was not reproduced under retraining (P7).
+4. **On naturally incomplete records, concat and attention lean on "unknown ⇒ nv".** attention_relmask, which ignores "unknown", shifts less: nv recall 0.84, against 0.79 for image-only. Single unknown-site melanomas show the site code pushing them away from melanoma.
+5. **Not shown:**
+   - any per-source or subgroup effect on the test set (not computed; the test set is used);
+   - causes of the source effect;
+   - clinical relevance of the case-study maps.
+
+### Planned items that were not run (register)
+
+| Planned item (2026-11-28 audit plan) | Status |
+|---|---|
+| Integrated Gradients | Not run. Occlusion was used as the class-specific method (P6). |
+| SHAP DeepExplainer | Replaced by exact grouped Shapley values (P6). All 16 coalitions are enumerated, so there is no coalition-sampling error, but the values still depend on the 50-row background sample (P6 §1). |
+| Gate fixed at 1 / reliability-mask variants beyond P3 | Covered by the maskaug and relmask arms; no separate fixed-gate arm. |
+| Per-run checkpoints and `configs/` folder | Configurations are stored inside each `results.json`. Models were rebuilt by bit-exact retraining; only the proposed ensemble is saved (`artifacts/attention_ensemble/`, 2026-11-29). |
+| `torch.use_deterministic_algorithms` | Not used. Determinism was shown empirically: every rebuild reproduced the saved predictions bit for bit. |
+| `docs/experiment_protocol.md` | Not written as a separate file. The pre-registrations are inline in this document, and the P5 protocol is in `p5_test_protocol.md`. |
+| Fine-tuning, 518 px input | Not run (CPU only); see synopsis_errata.md C1 and C6. |
+| Matched-capacity fusion arms | Partly. attention_noclin is a same-capacity, no-metadata control for attention (P3); there is none for concat or gated. Listed as a limitation in README.md. |
+| Visual inspection of near-duplicate pairs | Not done; it is a team action. |

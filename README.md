@@ -51,6 +51,15 @@ These are selected arms; all 12 are in docs/results.md (P5). Differences between
 
 See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 
+**More results.** Supplementary descriptive results are in docs/results.md (P8), with figures in `runs/p8_supplementary/figures/`. They include:
+- accuracy for every main model in CV and on test, and macro precision in CV;
+- melanoma precision/recall/F1 on test for every main model;
+- per-class precision/recall/F1 for the proposed model in CV and on test (all arms in `runs/p8_supplementary/results.json`);
+- confusion matrices;
+- performance by acquisition source;
+- melanoma sensitivity at fixed specificity;
+- case studies that combine image and metadata explanations.
+
 ## How the study was run
 
 **Design:**
@@ -64,7 +73,7 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 
 **Integrity safeguards:**
 - **Plans and review.** From P3 onwards, every experiment had a written plan committed before its full run, and an adversarial code review. P2 had a code review but no written plan.
-- **Audits.** The write-ups of P3–P7 were independently audited for numbers and claims before they were committed.
+- **Audits.** The write-ups of P3–P8 were independently audited for numbers and claims before they were committed.
 - **Commit order.** From P5 onwards, raw results were committed before the write-up. In P2–P4 they were committed in the same commit as the write-up.
 - **No overwriting.** The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite existing outputs.
 
@@ -79,13 +88,15 @@ src/
   training/                    shared trainer, CV runner, comparisons, fusion experiment definitions
   evaluation/                  metrics, bootstrap and t-tests, metadata degradation, final-test helpers
   explain/xai.py               EigenCAM, occlusion, deletion/insertion, exact grouped Shapley
+  explain/diagnose.py          single-case ensemble explanation for the prototype
+  models/ensemble.py           save/load the hashed CV ensemble
   baselines/image_baseline.py  v1 baseline code (MLP); also the class list, label encoding and seeding used everywhere
-scripts/                       phase runners (run_*.py, p6_posthoc.py) plus data-preparation and extraction scripts
+scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the ensemble saver, and data-preparation and extraction scripts
 tests/                         unit tests (python -m unittest)
 data/processed/HAM10000/       splits, CV folds, clinical features, cached image features (tracked)
 data/raw/HAM10000/             metadata CSVs (tracked); images/ is NOT tracked (2.7 GB)
 runs/                          every committed experiment record (results.json, predictions, comparisons)
-artifacts/                     v1 baseline model and the fitted clinical preprocessor
+artifacts/                     v1 baseline, the fitted clinical preprocessor, and the saved attention ensemble (prototype)
 reports/                       dataset-validation and clinical-metadata summaries from the root-level scripts
 docs/                          results, architecture, protocols, provenance, synopsis errata
 ```
@@ -120,7 +131,7 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 
 **Setup notes elsewhere.** Use [docs/windows11_setup.md](docs/windows11_setup.md) only for PowerShell activation troubleshooting (§2). Its install, merge and extraction steps predate `requirements.lock` and must not be followed.
 
-**Pretrained weights** are needed only for P6 and for feature re-extraction.
+**Pretrained weights** are needed for P6, for the single-case prototype (`scripts/diagnose.py`, which loads DINOv2 with `local_files_only=True`) and for feature re-extraction.
 - `run_xai.py` and `extract_cnn_features.py` load them with `local_files_only=True` at the revisions recorded in [docs/provenance.md](docs/provenance.md): `facebook/dinov2-base`, `microsoft/resnet-50` and `google/efficientnet-b0`. Download those exact revisions first, for example with `huggingface_hub.snapshot_download(repo_id, revision=...)`.
 - `extract_dinov2_features.py` pins the same revision but does not set `local_files_only`, so it can download that revision.
 
@@ -142,7 +153,7 @@ The raw images are needed only to re-extract features or to run the image explan
    python scripts/prepare_images.py
    ```
 
-   It fails on any SHA-256 mismatch, so a successful run proves the images are identical to the ones used. It rewrites the committed image manifests; `git diff` should then show no change.
+   It fails on any SHA-256 mismatch, so a successful run proves the images are identical to the ones used. It builds the manifests in a temporary folder and compares them with the committed ones: identical files are left as they are, and any difference stops the run without replacing anything.
 
 ## Running the tests
 
@@ -152,11 +163,11 @@ python -m unittest discover -s tests -p "test_*.py"
 
 ## Reproducing the experiments
 
-Each phase runner writes to `runs/<phase>/` and **refuses to overwrite** an existing result.
+Each phase runner **refuses to overwrite** an existing result. Most write to `runs/<phase>/`; the ensemble script writes to `artifacts/attention_ensemble/`.
 - To re-run a phase that has an `--out-dir` option, pass a new folder.
-- `run_xai.py` and `p6_posthoc.py` take no options:
-  - for `run_xai.py`, call `main(out=Path(...))` from Python with a new folder, or move `runs/p6_xai` aside;
-  - `p6_posthoc.py` reads `runs/p6_xai` and writes `runs/p6_posthoc` (both hard-coded), so move `runs/p6_posthoc` aside to re-run it.
+- `run_xai.py`, `run_age0_sensitivity.py`, `run_p8_supplementary.py` and `save_attention_ensemble.py` take no options. Call their `main(out=Path(...))` from Python with a new folder, or move the existing output aside.
+  - `save_attention_ensemble.py` also refuses if an `artifacts/attention_ensemble.unverified` folder exists.
+- `p6_posthoc.py` reads `runs/p6_xai` and writes `runs/p6_posthoc` (both hard-coded), so move `runs/p6_posthoc` aside to re-run it.
 
 | Phase | Command | What it does |
 |---|---|---|
@@ -168,19 +179,47 @@ Each phase runner writes to `runs/<phase>/` and **refuses to overwrite** an exis
 | P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | One-shot held-out test. The test set is now spent. |
 | P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
 | P7 | `python scripts/run_age0_sensitivity.py` | Sensitivity of the H1 decisions to treating age 0 as missing (about 20 min; development data only) |
+| P8 | `python scripts/run_p8_supplementary.py` | Post-hoc descriptive analyses: unreported metrics, per-source results, melanoma sensitivity at fixed specificity, case studies, figures, data-card statistics (seconds; trains nothing) |
+| Ensemble | `python scripts/save_attention_ensemble.py` | Rebuilds the 15 attention members, checks them bit for bit against P3, and saves `artifacts/attention_ensemble/` (about 7 min) |
 
 DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 h on CPU. The cached features must be kept, not regenerated.
+
+## Single-case prototype
+
+`scripts/diagnose.py` runs the proposed model on **one** dermoscopic image with age, sex and site. It writes a report (`report.md`, `report.json`, `figure.png`) to a new folder:
+
+```powershell
+python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --age 65 --sex male --site face --out runs\my_case
+```
+
+**What it does:**
+- **Pipeline.** The image goes through the frozen DINOv2 at the pinned revision (from the local cache), then through the saved 15-member attention ensemble (`artifacts/attention_ensemble/`).
+- **Report contents:**
+  - the 7 class probabilities and their spread across members;
+  - exact grouped Shapley values (image, age, sex, site) for the predicted class;
+  - an occlusion map, plus EigenCAM labelled class-agnostic;
+  - notes and caveats.
+- **"Unknown" values.** Sex or site recorded as "unknown" is recoded as missing by default, because of the P4–P6 finding; `--keep-unknown` disables this.
+  - The proposed model was trained without masking augmentation, so it never saw a missing sex or site in training (clinical_feature_contract.md).
+  - The recoding was not evaluated on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764.
+- **Development images.** If the image is a development image (recognised from its embedding), the report says so: 9 of the 15 members trained on it. It also checks that the held-out seed-0 member reproduces its saved P3 prediction.
+- **Demos.** `runs/prototype_demo/` holds three development-image reports, including one melanoma recorded with site "unknown", with and without recoding.
+  - Most members trained on these images, so the demo predictions are in-sample and optimistic.
+  - For example, for ISIC_0026963 the ensemble predicts mel (0.571), while the out-of-fold seed-0 member predicts akiec (0.51; results.md P8 §G).
+
+**It is a research prototype, not a medical device.** Do not use it for clinical decisions, and do not run it on held-out test images.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6, P7), results and write-ups (P2–P7; audited from P3), phase by phase |
+| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6, P7, P8), results and write-ups (P2–P8; audited from P3), phase by phase |
 | [docs/architecture.md](docs/architecture.md) | System design: data flow, encoders, fusion models, training, evaluation, explainability |
 | [docs/synopsis_errata.md](docs/synopsis_errata.md) | Claim-by-claim corrections to the submitted synopsis, with evidence |
 | [docs/p5_test_protocol.md](docs/p5_test_protocol.md) | The final test protocol, as approved before the test set was opened |
 | [docs/provenance.md](docs/provenance.md) | Hashes, model revisions, split and fold provenance, withdrawn results |
-| [docs/clinical_feature_contract.md](docs/clinical_feature_contract.md) | The 26-d clinical feature vector and its reliability semantics |
+| [docs/clinical_feature_contract.md](docs/clinical_feature_contract.md) | The 26 clinical columns in order, how each result's encoder was fitted, never-active and redundant columns |
+| [docs/data_card.md](docs/data_card.md) | Dataset facts: splits, classes, acquisition sources and diagnosis types, metadata quality by source, near-duplicate check, licence |
 
 ## Rules for anyone continuing this work
 
@@ -193,7 +232,7 @@ DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 
 ## Limitations
 
 - **Low statistical power.** Comparisons rest on 5 lesion-grouped folds (df = 4 in the corrected resampled t-test), with Holm correction. Effects of 1–2 points can be neither confirmed nor excluded, which is why most decisions are "inconclusive". Seeds on the same folds are not independent replicates.
-- **Source confounding.** The images come from four acquisition sources with very different class mixes. The recorded "unknown" values come mostly from one source, so the model's "unknown ⇒ nv" association partly reflects the source. The source is never a model input, but it is visible in the images.
+- **Source confounding.** The images come from four acquisition sources with very different class mixes. The recorded "unknown" values come mostly from one source (vidir_modern), and within it unknown-site records are far more often nv (84%) than records with a site (52%). The source is never a model input, but it may be recoverable from the images (not tested). Every DINOv2 model tested, image-only included, misses almost all melanomas from the nv-dominated vidir_molemax source (recall about 0.11–0.14, 19 images; results.md P8). The cause is not shown.
 - **No capacity matching.** Fusion arms have more parameters than the image-only arm, and concatenation's extra parameters sit on the metadata path. attention_noclin is the same-capacity control for attention.
 - **One untuned recipe.** All heads use the same recipe, which was not tuned per arm. Bit-exact determinism was established empirically, by reproducing saved predictions, not by enforcing deterministic algorithms.
 - **Single dataset.** One dataset (HAM10000) and one held-out split from the same distribution: no external validation.
