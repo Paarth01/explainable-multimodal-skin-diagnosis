@@ -161,6 +161,7 @@ Each phase runner writes to `runs/<phase>/` and **refuses to overwrite** an exis
 | P4 | `python scripts/run_robustness.py` | Metadata degradation (missing / unknown / unseen; 19 conditions) |
 | P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | One-shot held-out test. The test set is now spent. |
 | P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
+| P7 | `python scripts/run_age0_sensitivity.py` | Sensitivity of the H1 decisions to treating age 0 as missing (about 20 min; development data only) |
 
 DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 h on CPU. The cached features must be kept, not regenerated.
 
@@ -190,4 +191,7 @@ DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 
 - **Frozen backbones at 224×224** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only.
 - **Synthetic degradation.** The metadata degradation is synthetic and missing completely at random (MCAR); the "unknown"-state test is a worst-case stress test.
 - **Explanations not clinically validated.** No dermatologist assessed them.
-- **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. The planned sensitivity check, treating it as missing, has not been run.
+- **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. A sensitivity check that treats it as missing instead (P7, development data):
+  - left all three H1 decisions unchanged, which is weak evidence because all three were already "inconclusive";
+  - changed the arm-level metrics only within an approximate retraining-noise band;
+  - did change predictions for the 35 images themselves, in different directions for different models.

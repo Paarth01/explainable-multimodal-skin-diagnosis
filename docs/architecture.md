@@ -56,7 +56,7 @@ All splits, folds and features are committed; their key hashes are in [provenanc
 
 | Columns | Encoding |
 |---|---|
-| `age_scaled` | Age standardised with training statistics. A missing age is imputed with the training median. An age of 0 (35 development images) is kept as recorded and treated as observed; the planned sensitivity check treating it as missing has not been run. |
+| `age_scaled` | Age standardised with training statistics. A missing age is imputed with the training median. An age of 0 (35 development images) is kept as recorded and treated as observed. Treating it as missing instead (P7 sensitivity analysis) left the H1 decisions unchanged. That is weak evidence, because all three were already "inconclusive". It did change predictions for the 35 images themselves. |
 | `age_reliable`, `sex_reliable`, `localization_reliable` | 1 if age is observed and finite, or if sex/site is a category seen in training other than "unknown"; else 0 (missing, unknown or unseen). These flags signal input quality, not clinical confidence. In FusionNet, `age_reliable` is part of the age token; `sex_reliable` and `localization_reliable` are used only by the reliability mask. |
 | sex one-hot (5) | female, male, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |
 | site one-hot (17) | 14 observed sites, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |

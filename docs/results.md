@@ -1233,3 +1233,96 @@ The arms, the variant and the primary comparisons are **not** changed. The chang
   - All three H1 decisions stayed "inconclusive".
 
 These null results motivated items 1–3. They are not P7 results.
+
+## P7 — Sensitivity: age 0 treated as missing: results (`runs/p7_age0/`, code `eee975c`)
+
+### Run record
+
+- **Run.** `scripts/run_age0_sensitivity.py` at `eee975c`, with a clean working tree and 4 torch threads (recorded in `sensitivity.json`). It ran from 14:43 to 15:03 (about 20 min). The raw record was committed (`b602f26`) before this write-up.
+- **Data.** Development data only; the test set was not read.
+- **Checks:**
+  - Before training, the current code reproduced the three P3 H1 decisions.
+  - **Integrity gate:** all 45 original members (3 arms × 5 folds × 3 seeds) reproduced their P3 out-of-fold predictions bit for bit.
+  - **Encoding check:**
+    - `age_reliable` flipped for exactly 35 out-of-fold rows (9 / 8 / 5 / 9 / 4 per fold). Within each fold it also flipped for the age-0 rows in the training (18–22) and inner (4–9) partitions.
+    - The standardised value of the median fill moved from −0.084…−0.114 to −0.100…−0.131 across folds, because the age mean and SD now exclude the zeros.
+  - The P7 primary family was complete; no comparison was skipped.
+
+### Primary: the three H1 decisions (pre-registered rule; P3 = age as recorded, P7 = age 0 as missing)
+
+| Comparison | Balanced accuracy: P3 | Balanced accuracy: P7 | Macro-F1: P3 | Macro-F1: P7 | Decision P3 → P7 |
+|---|---|---|---|---|---|
+| attention − fusion_image | +0.007 [−0.025, +0.038], Holm p = 0.67 | +0.015 [−0.018, +0.047], Holm p = 0.55 | +0.012 [−0.029, +0.052], Holm p = 0.78 | +0.013 [−0.007, +0.034], Holm p = 0.41 | inconclusive → **inconclusive** |
+| attention − concat | −0.014 [−0.051, +0.022], Holm p = 0.67 | +0.001 [−0.021, +0.024], Holm p = 0.88 | −0.012 [−0.045, +0.022], Holm p = 0.78 | −0.009 [−0.024, +0.006], Holm p = 0.41 | inconclusive → **inconclusive** |
+| concat − fusion_image | +0.021 [+0.001, +0.041], Holm p = 0.13 | +0.014 [−0.006, +0.033], Holm p = 0.36 | +0.023 [−0.001, +0.047], Holm p = 0.16 | +0.023 [−0.011, +0.056], Holm p = 0.41 | inconclusive → **inconclusive** |
+
+- **All three decisions are unchanged.** The pre-registered verdict is that the H1 decision labels are **robust to the age-0 coding** (`robust_decision_labels` = true).
+  - As the amendment noted, this is weak evidence: with df = 4 and Holm correction, "inconclusive" is hard to leave.
+  - P3 remains the primary result.
+- **How far the estimates move** (descriptive, extending the amendment's rule). Each comparison's shift (P7 − P3) is compared with an approximate noise band: 2 × the null SDs of the retrained arms, combined in quadrature. fusion_image is reused, so it adds no noise.
+  - **Five of the six shifts are within the band.** The notable one is concat − fusion_image on balanced accuracy: −0.007, or 1.9 null SDs. Its CI no longer excludes 0: the lower bound moved from +0.001 to −0.006, and the unadjusted p from 0.044 to 0.12.
+    - Under amendment item 3, this is not evidence about the age-0 coding. The reviewers' null run, with no age-0 change at all, moved the same CI to [−0.018, +0.049].
+    - All 5 folds still favour concat on both metrics, as in P3.
+  - **One shift is just outside the band.** attention − concat changes sign on balanced accuracy (−0.014 → +0.001).
+    - Its two arms moved in opposite directions (attention +0.008, concat −0.007), so the comparison shifted by +0.016, about 2.2 null SDs. This is borderline.
+    - The decision label is unchanged, and on macro-F1 every fold still favours concat (−0.009).
+
+### Descriptive: each arm, variant − original (5-fold mean, 95% CI; noise rule from the amendment)
+
+| Arm | Metric | P3 → P7 (mean of 15 runs) | Variant − original [95% CI] | 2 × null SD | Label |
+|---|---|---|---|---|---|
+| fusion_clinical | Balanced accuracy | 0.301 → 0.293 | −0.008 [−0.035, +0.019] | 0.027 | within noise |
+| fusion_clinical | Macro-F1 | 0.218 → 0.214 | −0.005 [−0.022, +0.013] | 0.010 | within noise |
+| fusion_clinical | Macro AUROC | 0.740 → 0.736 | −0.004 [−0.025, +0.017] | 0.011 | within noise |
+| concat | Balanced accuracy | 0.645 → 0.638 | −0.007 [−0.024, +0.009] | 0.008 | within noise |
+| concat | Macro-F1 | 0.614 → 0.613 | −0.001 [−0.024, +0.023] | 0.013 | within noise |
+| concat | Macro AUROC | 0.944 → 0.945 | +0.001 [−0.001, +0.002] | 0.002 | within noise |
+| attention | Balanced accuracy | 0.631 → 0.639 | +0.008 [−0.010, +0.026] | 0.012 | within noise |
+| attention | Macro-F1 | 0.602 → 0.604 | +0.002 [−0.027, +0.031] | 0.010 | within noise |
+| attention | Macro AUROC | 0.932 → 0.936 | +0.004 [−0.005, +0.012] | 0.005 | within noise |
+
+All 9 arm-level differences are within retraining noise, and every CI includes 0. So the arm-level part of the amended expectation holds.
+
+Concat's balanced-accuracy difference (−0.0075) is close to its noise limit (0.0079). The noise SD is an approximation: it ignores correlation between folds and is estimated from 3 seeds per fold. So a label this close to the limit is not firm.
+
+### Prediction changes (variant vs original, 3 seeds; reference = between pairs of P3 seeds)
+
+| Arm | Age-0 images (105 predictions): changed | Seed reference (of 35) | Mean \|Δ p(true class)\| (seed ref.) | Accuracy on age-0 images, P3 → P7 | Other 7,970 images (23,910 predictions): changed | Seed reference |
+|---|---|---|---|---|---|---|
+| fusion_clinical | 60 (57%) | 4–7 (11–20%) | 0.20 (0.05–0.08) | 0.505 → 0.514 | 9.9% | 15–32% |
+| concat | 11 (10%) | 1–3 (3–9%) | 0.16 (0.02–0.05) | 0.829 → 0.876 | 9.4% | 11.5–12.5% |
+| attention | 23 (22%) | 2 (6%) | 0.27 (0.03–0.05) | 0.867 → 0.762 | 13.8% | 14–15% |
+
+- **The other 7,970 images.** Predictions changed no more than between two P3 seeds. This part of the amended expectation (prediction changes no larger than between seeds) holds.
+- **The 35 age-0 images.** Their predictions changed beyond the seed reference: more changed classes, and true-class probability changes of 0.16–0.27 against 0.02–0.08 between seeds. This is the direct effect of the recode, because these rows' own age input changed most (from about −3.06 to the median fill, with the flag set to 0). This part of the expectation does not hold.
+- **Accuracy on these images moved in different directions:** attention down, concat up, metadata-only about the same.
+  - It is based on 35 images from 19 lesions, all from one acquisition source.
+  - As the amendment's caveat says, it shows that the models treat these rows differently under the two codings, not which coding is correct.
+- **The plan's third expectation (larger changes for fusion_clinical) holds only partly.**
+  - **For:** fusion_clinical changed the most predicted classes on the age-0 images (57%, against 10% and 22%).
+  - **Against:**
+    - Its seed reference is also the widest (11–20%).
+    - Its arm-level differences are the smallest relative to noise (0.6–0.9 null SDs, against up to 1.9 for concat and 1.5 for attention).
+    - Its true-class probability change on the age-0 images (0.20) is below attention's (0.27).
+    - On the other images it changed fewer predictions than between its own seeds (9.9% against 15–32%).
+- **Footnote.** The amendment gave concat's seed reference for the other images as 12–13%. The stored values are 11.5%, 12.1% and 12.5% (`sensitivity.json`). No conclusion changes.
+
+### What can and cannot be concluded
+
+1. **None of the three pre-registered H1 decisions changed when age 0 was treated as missing.** All stay "inconclusive" (`robust_decision_labels` = true). This is weak evidence of robustness, because with df = 4 and Holm correction that label is hard to leave.
+2. **At arm level, treating age 0 as missing changes balanced accuracy, macro-F1 and AUROC by amounts within an approximate retraining-noise band.** Balanced accuracy changes by at most 0.008, and every CI includes 0.
+3. **Of the two groups examined, only the 35 age-0 images changed beyond the between-seed reference.**
+   - In true-class probability this is clear for all three arms.
+   - In predicted class it is clear for fusion_clinical and attention, and marginal for concat.
+
+   Their predictions change in different directions for different models. With 19 lesions from one source, this cannot show which coding is better.
+4. **Two P3 details are fragile.**
+   - P3's observation that the concat − fusion_image balanced-accuracy CI "just excludes 0" did not survive retraining, here or in the reviewers' null run.
+   - P3's balanced-accuracy point estimate and fold count for attention − concat were not reproduced: −0.014 with 4 of 5 folds favouring concat in P3, against +0.001 with 2 of 5 here.
+
+   Two consistency details did survive: concat − fusion_image is positive in all 5 folds on both metrics, and attention − concat favours concat in every fold on macro-F1. P3 remains the primary result, but its two fragile details should not be emphasised.
+5. **Not covered:**
+   - the P4 robustness results and the P5 test results under this variant (the test set is used);
+   - whether age 0 is a placeholder for an unrecorded age.
+
+**Status.** The 2026-11-28 decision to keep age 0 as recorded stands, and the planned sensitivity analysis is done.
