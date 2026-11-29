@@ -1,0 +1,96 @@
+# Synopsis errata and reconciliation
+
+This document covers the synopsis *"Explainable Multimodal Skin Disease Diagnosis"* (team MP2026CSE246, September 2026; file `Synopsis Major Project (1).docx`). It lists the statements that are wrong, that the completed experiments now answer, or that describe a method that was changed. It is meant for revising the synopsis and for writing the final report.
+
+**Sources.** Each correction cites its evidence in this repository. Results: [results.md](results.md). Design: [architecture.md](architecture.md). Provenance: [provenance.md](provenance.md). Reference numbers [n] are those of the synopsis's own reference list.
+
+**Companion file.** A copy of the synopsis with these corrections as Word tracked changes and comments is in `deliverables/` (see the end of this document). The original file is unchanged.
+
+**Severity:**
+- **A**: false; must be removed or corrected in anything submitted from now on.
+- **B**: a stated intention or expectation that the results now answer; update it in the final report.
+- **C**: a planned method that was deliberately changed; document it as a deviation.
+- **D**: document hygiene.
+
+## A. False statements (correct before any further submission)
+
+| # | Where | The synopsis says | Problem | Correction | Evidence |
+|---|---|---|---|---|---|
+| A1 | Conclusion | "…able to yield 78.38% of overall test accuracy which is higher than those for ResNet50 and EfficientNetB0…" | **Fabricated.** It was written before any experiment existed; no run ever produced it. | Report the real results (see the replacement text below). Never cite 78.38%. | provenance.md, "Existing results and their status"; results.md P5 |
+| A2 | Conclusion | "…the proposed approach was found to be the excellent integration of visual and clinical context, which enabled us to classify the diseases in a better way…" | Not supported. Attention fusion was not shown to improve on image-only, in CV or on test. | "Attention fusion was not shown to improve on the image-only model with the same backbone (inconclusive in CV and on the held-out test)." | results.md P3, P5 family A |
+| A3 | Conclusion | "SHAP and EigenCAM were utilized as complementary explanations…to increase the transparency…" | Written as already done, before it was done. EigenCAM was later not shown to be faithful to the classifier. | Describe P6 as actually run (see C4, C5). | results.md P6 |
+| A4 | Literature Review (last paragraph) | "Performance of the suggested framework was compared with other state-of-the-art frameworks…recently published" | No such comparison was made. Numbers from papers with different splits and preprocessing are not directly comparable, as the synopsis's own Problem Statement notes. | "The framework is compared with frozen-feature ResNet50 and EfficientNet-B0 image-only baselines trained with the identical head, splits and recipe; published figures from other studies are not directly comparable." | results.md P3b, P5 family B |
+| A5 | Methodology, Image Feature Extraction | "DINOv2 model is a self-supervised Vision Transformer that is trained…through weak supervision" | Contradictory. DINOv2 is self-supervised and trained without labels or text (Oquab et al. 2023, reference [11]: "…without supervision"). | "…a self-supervised Vision Transformer, pre-trained on curated images without labels." | ref. [11] |
+| A6 | Objective 5; Methodology (XAI module and summary); Literature Review (last paragraph); Introduction; Expected Outcomes | "EigenCAM would be used to create class-level heat maps from the DINOv2 image encoder"; "applied to the diagnostically significant image regions"; "explains the results…visually and metadata-wise…using EigenCAM and SHAP" | EigenCAM is **class-agnostic**: it takes the first principal component of the activations and uses no class information. On a frozen backbone it cannot reflect the classifier's decision. P6 did not show it to be faithful to the classifier (the sign-rule orientation was worse than random on insertion), and found no agreement with occlusion on average. | "EigenCAM visualises the dominant spatial component of the frozen DINOv2 features (class-agnostic, backbone-level). Class-specific image explanations come from occlusion maps, whose deletion/insertion curves beat a random ordering under the same grey-block perturbation." | results.md P6 §3 |
+| A7 | Abstract; Literature Review (last paragraph) | "a novel attention-based multimodal model is proposed"; "the two novel features of the suggested method" | Novelty overstated against the synopsis's own references. [19] Ou et al. 2022 already fuses images and metadata with self- and cross-attention, and [20] Ahammed et al. 2025 compares multimodal image + metadata architectures. | "An attention-based multimodal model is to be developed and evaluated in a controlled, backbone-fixed ablation with fidelity-tested explanations." This framing is what the Problem Statement already describes. | refs [19], [20] |
+| A8 | Certificate | Enrollment numbers of Students 3 and 4 | Student 3's number has two digits transposed, and Student 4's equals Student 2's. Both disagree with the cover page and the Declaration. | Use the cover-page numbers, after the team confirms them. | the synopsis itself |
+| A9 | Literature Review (Fiaz et al. paragraph) | "there has been no study that would use the multimodal fusion of image features and clinical metadata [6]" | False. The synopsis's own refs [18] Yap et al. 2018, [19] Ou et al. 2022 and [20] Ahammed et al. 2025 are such studies. | "However, this study did not fuse image features with clinical metadata [6]." | refs [18]–[20] |
+
+**Replacement for the Conclusion's result sentences (A1–A3).**
+- The performance numbers come from the one-shot held-out test (2,008 images, 1,494 lesions), where each model is a 15-member cross-validation ensemble.
+- The explanation results (last sentence) come from P6, on the development data (out-of-fold, individual members). No explanations were computed on the test set.
+
+> On the held-out HAM10000 test split, evaluated once under a pre-registered protocol, the DINOv2 attention-fusion model (an average of its 15 cross-validation models) reached a balanced accuracy of 0.685 [95% CI 0.637–0.736] and a macro-F1 of 0.678. Under the pre-registered decision rule, it improved on the frozen ResNet-50 image-only baseline (balanced accuracy 0.614; difference +0.072 [+0.020, +0.124]). Against EfficientNet-B0 (0.636) it was inconclusive: +0.049 [−0.004, +0.105], although the macro-F1 difference of +0.065 was significant. The difference from both baselines comes mainly from the DINOv2 backbone, since the DINOv2 image-only model reached the same balanced accuracy (0.685). Attention fusion was not shown to improve on image-only or plain concatenation. On the development data, exact grouped Shapley values gave the image about 80% of the total absolute attribution for the predicted-class probability; class-specific occlusion maps passed deletion/insertion faithfulness tests, while EigenCAM, which is class-agnostic, did not.
+
+**Plain accuracy and the fabricated figure.**
+- Plain accuracy, which the synopsis used, is 0.793 for this ensemble. It is in `runs/p5_test/attempt_1/results.json` but was not a pre-registered metric.
+- It is dominated by the majority class (nv, 67% of images), and the DINOv2 image-only ensemble reaches 0.786.
+- A single trained model scores less than the ensemble: member-level balanced accuracy on test is 0.655 ± 0.015.
+- Any coincidental closeness of these numbers to the fabricated 78.38% does not validate that figure.
+
+## B. Expectations that the results now answer (update in the final report)
+
+| # | Where | The synopsis says | What the experiments found | Evidence |
+|---|---|---|---|---|
+| B1 | Problem Statement; Methodology, Attention-based fusion | Fusion learns "the relative importance of each type of features"; the model "can assign attention weights in order to determine the importance of each modality" | **Attention weights are not importance.** The image also passes through the residual connection. P6: the attention weights put 77% on metadata tokens, while exact grouped Shapley values give the image about 80% of the total absolute attribution. Do not present attention weights as an explanation. | results.md P3 "Attention diagnostics", P6 §1 |
+| B2 | Introduction (contributions) | Attention-based fusion "to ensure better diagnoses" | H1 not supported: inconclusive in all 3 pre-registered comparisons, in CV and on test. | results.md P3, P5 family A |
+| B3 | Expected Outcomes | "A definitive yes/no answer whether attention based multimodal fusion leads to improved performance" | The honest answer is "not shown". Equivalence (within ±0.02) was not established either, so neither a definitive yes nor a definitive no is available. | results.md P5 "Final status" |
+| B4 | Expected Outcomes; Objective 6 | Comparison with ResNet50 and EfficientNet-B0 "trained under the same settings" | Done with frozen features and identical heads, not fine-tuning. The proposed system improved on ResNet-50 in CV and on test. Against EfficientNet-B0 it improved in CV but was inconclusive on test. In development CV, the image-only backbone difference accounts for +0.094 of the +0.100 balanced-accuracy gain over ResNet-50, and for +0.084 of +0.090 over EfficientNet-B0. | results.md P3b, P5 family B |
+| B5 | Expected Outcomes | Visual explanations plus SHAP attributions "exemplified through case studies" | Delivered as 7 illustrative figures and aggregate statistics. Per-image attributions are approximate. 5 of the 7 occlusion panels are uninformative, because the predictions are saturated or every block raises the target probability. | results.md P6 §3 |
+| B6 | Problem Statement | SHAP attributions should show "some indication of consistency" | Measured. Agreement is above a shuffle reference for the metadata-only ranking: by 0.24–0.29 between seeds and by 0.31 between backgrounds. Per-image metadata values change by 35–45% (median) between backgrounds. | results.md P6 §1 |
+
+## C. Planned methods that were changed (document as deviations)
+
+| # | Synopsis plan | What was done | Why |
+|---|---|---|---|
+| C1 | Resize to 518 × 518 | 224 × 224 (resize 256, centre crop), DINOv2 CLS embedding | CPU only. The synopsis itself says resolution "will be verified later". The embeddings were extracted once and are cached. |
+| C2 | Median imputation and **label encoding** of sex and site | Train-fitted median imputation and standardised age. One-hot sex and site with separate `__MISSING__` / `__UNKNOWN__` / `__UNSEEN__` states and 3 reliability flags (26-d). One linear encoder per variable. | Label encoding imposes a false order. "unknown" is a recorded value associated with benign lesions, distinct from a missing value. |
+| C3 | Paired t-tests | Corrected resampled t-test (Nadeau–Bengio) on 5 fold-level differences for CV, and a lesion-grouped paired bootstrap for test. Holm correction, with a pre-registered decision rule (smallest effect of interest 0.02). | A plain paired t-test on CV folds overstates significance, because the training sets overlap. |
+| C4 | SHAP DeepExplainer | Exact grouped Shapley values over 4 players (image, age, sex, site), with all 16 coalitions and a 50-row interventional background. The `shap` library was not used. | Exact values are possible with 4 players. They equal what KernelSHAP estimates for the same grouping and background, with no sampling error. (DeepExplainer computes a different, per-feature DeepLIFT-based approximation.) |
+| C5 | EigenCAM only, for images | EigenCAM kept, labelled class-agnostic. **Added:** class-specific occlusion, deletion/insertion faithfulness tests against a random ordering, and a randomisation check. | The synopsis's own Problem Statement: "plausibility and fidelity do not equate". |
+| C6 | GPU "required"; DINOv2 fine-tuning or inference at 518 on a 12–16 GB GPU; cloud GPU | CPU only (Intel i5-1135G7, 15.7 GB RAM). Frozen backbones; only small heads are trained. | The project is CPU only, so the backbones were frozen. Frozen features also make every condition cheap and identical. Conclusions do not extend to fine-tuned models. |
+| C7 | Experiment tracking with TensorBoard or W&B; hosted Git; Jupyter/Colab | Each cross-validation and P6 run writes a `results.json` (commit, environment, fold hash) under `runs/`; P5 records its environment in `environment.json`. Local Git with no remote. Plain Python scripts. | Same reproducibility need, without extra infrastructure. |
+| C8 | Matplotlib/Seaborn figures | Pillow-rendered explanation figures; results in tables | Matplotlib is not installed in the pinned environment. |
+| C9 | Dataset of 10,015 images | 10,013 images: 2 exact duplicates were removed by SHA-256. Lesion-grouped split: train 6,400 / validation 1,605 / test 2,008. Development CV over train + validation. | Prevents the same lesion, or the same image, appearing on both sides of a split. Not patient-grouped: HAM10000 has no patient IDs. |
+| C10 | Metrics: "accuracy, precision, recall, F1 score and per-class metrics" | Primary: balanced accuracy and macro-F1. Descriptive: macro AUROC, per-class recall, calibration (ECE). | Imbalance. The synopsis's own Problem Statement says overall accuracy is not enough. |
+| C11 | (not in synopsis) | **Added:** the reliability-masking extension (H2) and a robustness study with missing, unknown and unseen metadata. | Found a failure mode in a synthetic 100% stress test (descriptive): "unknown" metadata lowers melanoma recall in fusion models without reliability masking (test: 0.62 → 0.27 for concatenation). |
+
+## D. Document hygiene
+
+| # | Where | Issue | Fix |
+|---|---|---|---|
+| D1 | Problem Statement | Citation placeholder "[X]" | Cite a source that actually supports the claim, after checking it. [18] Yap et al. 2018 (multimodal skin-lesion classification) is a candidate from the existing reference list. |
+| D2 | Literature Review | "Table I below" is referenced, but no Table I exists | Add the table or remove the references to it. |
+| D3 | Methodology | Fig. 1 (architecture) has no caption. It draws EigenCAM as explaining the classification output, but EigenCAM works on the backbone features. | Add the caption "Fig. 1. …". Attach EigenCAM to the DINOv2 feature extractor, and add occlusion as the class-specific method. |
+| D4 | Methodology | Equations numbered out of order: (2) appears before (1) | Renumber in order of appearance. |
+| D5 | Throughout | "In this paper" / "research paper" in a synopsis. The Conclusion is in the past tense for work that had not been done. | Use "this project". Keep the tense honest about what was and was not done. |
+| D6 | Abstract; Dataset | The HAM10000 dataset paper is not cited. The Abstract cites "HAM10000 dataset [15]", but [15] is Maduranga and Nandasena (mobile CNN). | Cite P. Tschandl, C. Rosendahl and H. Kittler, *Scientific Data* 5, 180161 (2018), in both places. |
+| D7 | Literature Review | "Like Manole et al., Badhon et al. … used Transfer Learning … using EfficientNet … [9]": the work is attributed to Badhon et al., but reference [9] is Manole et al. | "Manole et al. used transfer learning with EfficientNet … [9]". |
+| D8 | Methodology, XAI module | The explanations "increase transparency, robustness, and clinical reliability" | Robustness and clinical reliability of explanations were not tested. Say "intended to increase transparency". |
+| D9 | Methodology, XAI module | The added methods have no references | Add references for occlusion (Zeiler and Fergus, ECCV 2014), deletion/insertion curves (Petsiuk, Das and Saenko, RISE, BMVC 2018) and the randomisation check (Adebayo et al., NeurIPS 2018). |
+
+## Tracked-changes copy
+
+`deliverables/Synopsis_Major_Project_tracked_corrections.docx` is a copy of the synopsis with corrections made as Word **tracked changes** (author "Claude (AI-suggested)"), plus **comments**. A PDF showing the markup is next to it.
+- **Tracked changes:** A1–A9, B2, C1–C4, C6–C8 (including removing OpenCV, which was not used), C10 and D7–D8.
+- **Comments:**
+  - where the team must decide or supply information: A8 and D1–D6, D9 (D6 at both the Abstract and the Dataset section);
+  - where results answer the synopsis's expectations: B1, B3 and B4;
+  - for the A6 statements that remain in the Introduction, the methodology summary and Expected Outcomes (the Expected Outcomes comment also covers B5);
+  - for C9;
+  - for the removed 78.38% (A1);
+  - a general note.
+- **Not marked in the copy:** B6, C5 (covered by the A6 edits) and C11 (an addition).
+- **Interaction with D2.** The A7 edit no longer refers to Table I, so it stands whether or not the team adds the table.
+
+Accept or reject each change in Word (Review → Accept/Reject). The original file in Downloads is unchanged. The copy contains the team's names and enrollment numbers, so `deliverables/` is not committed to Git.

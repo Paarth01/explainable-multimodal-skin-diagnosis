@@ -1,0 +1,219 @@
+# System architecture
+
+This document describes the system **as built and evaluated**. The results are in [results.md](results.md), and the differences from the submitted synopsis are listed in [synopsis_errata.md](synopsis_errata.md).
+
+## 1. Research questions
+
+| ID | Question | Where it is tested |
+|---|---|---|
+| H1 (synopsis Objective 3) | With the image backbone fixed, does attention-based fusion of metadata beat image-only and plain concatenation? | P3 (CV), P5 family A (test) |
+| Objective 6 | Does the proposed system beat ResNet-50 and EfficientNet-B0 under identical settings, and how much of any gain is the backbone? | P3b (CV), P5 family B (test) |
+| H2 (extension, not in the synopsis) | Does reliability conditioning help beyond masking augmentation when metadata is degraded? | P4 (CV), P5 family C (test) |
+| Objective 5 | Can predictions be explained at image and metadata level, and are the explanations faithful? | P6 (development data) |
+
+## 2. Data flow
+
+```text
+HAM10000 (10,015 JPEGs 600x450 + metadata CSV)
+  |  exact-duplicate removal by SHA-256 (2 dropped)                  create_dataset_splits.py (repo root)
+  v
+10,013 images -> lesion-grouped, class-stratified split (seed 42)
+  |  train 6,400 / validation 1,605 / test 2,008 images (not patient-disjoint: no patient IDs exist)
+  v
+image manifests + per-image SHA-256 check                            scripts/prepare_images.py
+  |
+  +--> DINOv2 ViT-B/14, frozen: resize 256 -> centre crop 224 -> CLS token (768-d)   scripts/extract_dinov2_features.py
+  +--> ResNet-50 / EfficientNet-B0, frozen: same pixels -> pooled (2,048-d / 1,280-d)  scripts/extract_cnn_features.py
+  +--> clinical encoder fitted on train only -> 26-d vector                            scripts/prepare_clinical_features.py
+  v
+development pool = train + validation (8,005 images, 5,976 lesions)
+  |  5 lesion-grouped, class-stratified folds                        scripts/make_cv_folds.py
+  v
+per outer fold k: train on 3 folds, select on fold (k+1) mod 5, evaluate on fold k; seeds 0, 1, 2
+  |  StandardScaler and clinical encoder refitted on the 3 training folds of each k
+  v
+P2 baselines; FusionNet heads (P3, P3b, P4)  ->  one-shot test of 15-member ensembles (P5)  ->  explanations (P6)
+```
+
+All splits, folds and features are committed; their key hashes are in [provenance.md](provenance.md). Every loader aligns rows by `image_id`, and `load_folds` checks the fold file against the SHA-256 in its manifest (`src/data/dataset.py`).
+
+## 3. Inputs
+
+### 3.1 Image features
+
+| Backbone | Weights (pinned revision) | Representation |
+|---|---|---|
+| DINOv2 ViT-B/14 (proposed) | `facebook/dinov2-base@f9e44c8` (see note) | `last_hidden_state[:, 0]` (CLS), 768-d |
+| ResNet-50 (baseline) | `microsoft/resnet-50@34c2154` | global-average-pooled, 2,048-d |
+| EfficientNet-B0 (baseline) | `google/efficientnet-b0@3d8d75d` | global-average-pooled, 1,280-d |
+
+- **Note on the DINOv2 revision.** It was not recorded at extraction; it is inferred from the only cached snapshot (provenance.md). P6 supports it: CLS tokens recomputed with this pinned revision matched the cached embeddings exactly for all 49 sampled images.
+- All three see identical 224 × 224 pixels, normalised with the ImageNet mean and std.
+- The backbones are frozen and their features cached, so a GPU is not needed.
+- **224, not 518 (as the synopsis planned).** This was decided because the project is CPU only. The centre crop keeps about 57% of each 600 × 450 image.
+
+### 3.2 Clinical features (26-d; [clinical_feature_contract.md](clinical_feature_contract.md))
+
+| Columns | Encoding |
+|---|---|
+| `age_scaled` | Age standardised with training statistics. A missing age is imputed with the training median. An age of 0 (35 development images) is kept as recorded and treated as observed; the planned sensitivity check treating it as missing has not been run. |
+| `age_reliable`, `sex_reliable`, `localization_reliable` | 1 if age is observed and finite, or if sex/site is a category seen in training other than "unknown"; else 0 (missing, unknown or unseen). These flags signal input quality, not clinical confidence. In FusionNet, `age_reliable` is part of the age token; `sex_reliable` and `localization_reliable` are used only by the reliability mask. |
+| sex one-hot (5) | female, male, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |
+| site one-hot (17) | 14 observed sites, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |
+
+One-hot encoding replaces the synopsis's label encoding, which would impose a false order on the categories. The three reserved states are kept separate on purpose. In HAM10000, "unknown" is a recorded value that occurs mostly for benign lesions; it is not the same as a value that is absent.
+
+## 4. Model family: FusionNet (`src/models/fusion.py`)
+
+Every arm builds only the components it needs from the same set, with the same head shape (the concat head's first layer takes 4d = 512 inputs); only the fusion step differs. Defaults: d = 128, 4 heads.
+
+```text
+image token   t_I = Dropout0.3(ReLU(W_I x_img))                       x_img: scaled embedding
+clinical      t_age = W_a [age_scaled, age_reliable];  t_sex = W_s sex_onehot;  t_site = W_l site_onehot
+head          logits = W_2 Dropout0.2(ReLU(W_1 z)),  64 hidden units, 7 classes
+```
+
+| Mode | Fused representation z |
+|---|---|
+| `image` | t_I (image-only arm) |
+| `clinical` | mean(t_age, t_sex, t_site) (metadata-only arm) |
+| `concat` | [t_I; t_age; t_sex; t_site] |
+| `gated` | t_I + σ(W_g [t_I; c]) ⊙ c, where c = mean of the clinical tokens |
+| `attention` (**proposed**) | LayerNorm(t_I + MHA(query = t_I, keys/values = [t_I, t_age, t_sex, t_site])), with 4 heads and dropout 0.1 on the attention weights during training. The reported weights are averaged over the heads. |
+
+**About the attention weights.** They are per-instance weights over the 4 tokens, but **they are not modality importance**:
+- the image also reaches z through the residual connection;
+- the weights ignore the magnitudes of the value vectors.
+
+P3 showed this with contribution norms, and P6 confirmed it with exact Shapley values. The weights put 77% on the metadata tokens, while the Shapley values give the metadata about 20%.
+
+**Reliability extension** (not in the synopsis):
+- `reliability_mask=True` excludes clinical tokens whose reliability flag is 0. It uses a key-padding mask for attention, and a masked mean for gated and clinical.
+  - With every flag 0, the metadata cannot influence the output.
+  - The gated variant then reduces exactly to its image path.
+- `mask_p = 0.25` is training-time augmentation: each clinical feature is independently replaced by its `__MISSING__` encoding with probability 0.25.
+- `clinical_off=True` is a control: the same architecture with metadata always missing.
+
+**P3 arms** (11, defined in `scripts/run_fusion.py`):
+- fusion_image, fusion_clinical, concat, gated, attention;
+- attention_noclin (clinical_off + reliability mask);
+- {concat, gated, attention}_maskaug (mask_p 0.25);
+- {attention, gated}_relmask (reliability mask + mask_p 0.25). Because these also use masking augmentation, relmask − maskaug isolates the mask (H2).
+
+Parameter counts are 12,167–176,903 for DINOv2; see results.md.
+
+## 5. Training (`src/training/trainer.py`, `fusion_experiments.py`)
+
+One procedure trains every neural model:
+- **Loss:** class-weighted cross-entropy, with weights n / (7 · count_c) from the training folds.
+- **Optimiser:** AdamW (lr 1e-3, weight decay 1e-4), batch size 128, at most 100 epochs.
+- **Early stopping:** patience 12, on the inner fold's macro-F1. The best state is kept, with no refit.
+- **Seeding:** seeded before the model is built, with a seeded data loader. With the same torch thread count (4), runs reproduce bit for bit.
+
+The integrity gates in P5 and P6 rely on this. Each retrains its members and stops unless they reproduce the saved predictions bit for bit, before anything new is computed (in P5, before any test file is read). P4 retrains the same way and checks afterwards that its clean predictions reproduce P3 (maximum difference 0.0 for all 8 arms); that check is reported but does not stop the run. The trainer also reproduces the historical v1 baseline exactly (`run_baselines.py --check-v1`).
+
+## 6. Evaluation (`src/training/cv.py`, `src/evaluation/metrics.py`)
+
+- **Metrics:**
+  - primary: balanced accuracy and macro-F1;
+  - descriptive: macro AUROC, per-class recall, accuracy, ECE.
+
+  Accuracy is never a headline metric, because nv is 67% of the data.
+- **Cross-validation comparisons:**
+  - Seeds are averaged within each fold, giving J = 5 fold-level differences.
+  - These go into the corrected resampled t-test (Nadeau–Bengio; df = 4), with 95% CIs.
+  - Seeds on the same partition are not independent replicates.
+- **Decision rule** (pre-registered from P3 onward), with Holm correction within each family and metric:
+  - *improvement* or *worse*: Holm p < 0.05 with the same sign on both primary metrics;
+  - *equivalent*: both CIs lie within ±0.02 (the smallest effect of interest);
+  - otherwise *inconclusive*.
+- **Pooled out-of-fold CIs:** lesion-grouped percentile bootstrap.
+
+## 7. Robustness to degraded metadata (P4; `src/evaluation/degradation.py`)
+
+- **How degradation is applied.** The raw metadata of the evaluation fold is modified, then re-encoded with the clinical encoder fitted on that outer fold's three training folds, exactly as real input would be. Degradation is never used in training.
+- **Three states:**
+  - *missing*: the value is absent (NaN);
+  - *unknown*: the value is the recorded "unknown" category;
+  - *unseen*: a category never seen in training.
+
+  Age has no unknown or unseen state. In those conditions a degraded age is set missing (median-imputed, flag 0).
+- **19 conditions:**
+  - joint degradation of age, sex and site at 25 / 50 / 75 / 100% in each state;
+  - single-feature 100% conditions.
+- **Common random numbers.** Every model and seed sees identical degraded inputs, and masks are nested across rates.
+
+## 8. Final test (P5; [p5_test_protocol.md](p5_test_protocol.md), `scripts/run_test.py`)
+
+**Final models.** Each arm is a cross-validation ensemble: the average of its 15 development members. There was no refit.
+
+**Execution, in order:**
+1. The runner refuses to start unless HEAD is the tag `p5-approved` and the tree is clean.
+2. Every member must pass a bit-exact integrity gate (180/180).
+3. The SHA-256 of the 7 test files (test.csv, 3 embedding files, 3 index files) is verified; any mismatch stops the run.
+4. Test predictions are made **without labels** and locked (hashed).
+5. Only then are the labels read, for scoring.
+
+**Comparisons** use a lesion-grouped paired bootstrap (B = 5,000), in three pre-registered families:
+- A: H1;
+- B: Objective 6;
+- C: H2.
+
+The single execution is recorded in `runs/p5_test/attempt_1/`.
+
+## 9. Explainability (P6; `src/explain/xai.py`, `scripts/run_xai.py`)
+
+All explanations are on development data and out-of-fold, for the proposed attention model.
+
+| Method | Level | What it shows | Verdict (P6) |
+|---|---|---|---|
+| **Exact grouped Shapley values** | metadata + image | Contribution of each player (image, age, sex, site) to a class probability. All 16 coalitions are evaluated with a 50-row interventional background, so the values are exact (the quantity KernelSHAP estimates); they replace the synopsis's DeepExplainer. | The image carries about 80% of the attribution. Agreement across seeds and backgrounds is above a shuffle reference. |
+| **Occlusion** (8 × 8 blocks of 28 px) | image, class-specific | Drop in the target probability when each block is set to the ImageNet mean colour (0 after normalisation) | Faithful ordering: better than random on deletion and insertion. Caveats: the method and the test use the same perturbation, and the grey substrate is not neutral. |
+| **Deletion / insertion** | evaluation | Area under the target-probability curve as blocks are removed or revealed, against a random ordering | Used to test occlusion and EigenCAM |
+| **Randomisation check** | evaluation | Occlusion maps from an untrained head should differ | Occlusion passes; this shows only that the maps depend on the trained head |
+| **EigenCAM** | backbone, class-agnostic | First principal component of the DINOv2 patch tokens | Not shown to be faithful; sign weakly determined; no agreement with occlusion. Use only as a backbone visualisation. |
+
+## 10. Reproducibility and integrity safeguards
+
+- **Pinned inputs.** The environment is pinned (`requirements.lock`). Model revisions and the key data-file hashes are recorded in `provenance.md`; the CNN embedding hashes are in their feature manifests.
+- **Provenance in results.** Each cross-validation and P6 `results.json` (and P5's `environment.json`) records:
+  - the git commit;
+  - whether `src/`, `scripts/` or `tests/` had uncommitted changes;
+  - the library versions;
+  - the torch thread count;
+  - the fold-file hash.
+
+  The P5 runner also refuses to start unless the whole tree is clean. `runs/p6_posthoc/results.json` has no environment record.
+- **Overwrite protection.**
+  - The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite, so earlier results stay as they were.
+  - The fold file is write-once: `scripts/make_cv_folds.py` either confirms that the file is identical or refuses to write.
+  - The CNN feature extractor refuses to overwrite.
+- **No code guard (git and provenance.md hashes only).** These must not be regenerated:
+  - The split files: `create_dataset_splits.py` would overwrite them, and the scikit-learn version that produced the split is unknown.
+  - The DINOv2 embeddings: the DINOv2 extractor has no guard and loads an unpinned model revision.
+  - The clinical features: `prepare_clinical_features.py` has no guard.
+  - The v1 baseline in `artifacts/image_baseline/`, which `train_image_baseline.py` would overwrite.
+  - The summaries in `reports/`, which `verify_ham10000.py` and `analyze_clinical_metadata.py` would overwrite.
+- **Process.**
+  - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
+  - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.
+  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5 and P6 the raw results were committed first, and the audited write-up followed in a separate commit.
+  - **Audits.** The write-ups were audited from P3 onward.
+
+## 11. Module map
+
+| Module | Responsibility |
+|---|---|
+| `src/data/dataset.py` | `Split` container; `load_split` / `load_dev` (row alignment by `image_id`); `make_cv_folds`, `load_folds` (hash-checked) |
+| `src/preprocessing/clinical_preprocessor.py` | Train-fitted 26-d clinical encoder with reliability flags |
+| `src/preprocessing/image_preprocessor.py` | Image path resolution, decode check, per-image SHA-256 verification, split-file validation, image manifests |
+| `src/baselines/image_baseline.py` | Class list and label encoding, `seed_everything`, label-based metrics, the v1 MLP (P2 image_mlp and `--check-v1`) |
+| `src/feature_extraction/` | DINOv2 and CNN feature extraction with manifests |
+| `src/models/fusion.py` | FusionNet, the missing-value encoding used by masking, attention contribution norms |
+| `src/training/trainer.py` | The shared training procedure and `predict_proba` (float64 softmax) |
+| `src/training/cv.py` | Fold preparation, CV runner, environment record, fold-level comparisons |
+| `src/training/fusion_experiments.py` | Recipe and head size, `fit_member` (shared member training for P3–P5), the fit/predict factory, attention diagnostics, decision rule, family comparisons. The arms are defined in `scripts/run_fusion.py`. |
+| `src/evaluation/metrics.py` | Metrics, ECE, lesion-grouped bootstrap, corrected resampled t-test, Holm |
+| `src/evaluation/degradation.py` | P4 degradation conditions and paired masks |
+| `src/evaluation/final_test.py` | P5 label-free test loading, member inputs, bootstrap weights, paired statistics |
+| `src/explain/xai.py` | EigenCAM, occlusion, deletion/insertion, exact grouped Shapley, overlays |

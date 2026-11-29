@@ -1,3 +1,193 @@
-# HAM10000 DINOv2 image-only baseline
+# Explainable multimodal skin-lesion classification (HAM10000)
 
-Adds a frozen-feature image-only baseline: balanced multinomial logistic regression and a class-weighted CPU MLP with early stopping on validation macro F1. It uses only train and validation partitions. See `docs/image_baseline_windows11.md`.
+Final-year B.Tech major project (team MP2026CSE246). The question is a controlled one:
+
+> With the image backbone held fixed, does **attention-based fusion** of clinical metadata (age, sex, lesion site) with frozen **DINOv2** image features improve 7-class skin-lesion diagnosis over an image-only model? And can the predictions be explained faithfully?
+
+The repository also contains:
+- frozen-feature versions of the ResNet-50 and EfficientNet-B0 baselines the synopsis asks for (same head and recipe as the proposed model; not fine-tuned);
+- an extension that is not in the synopsis: robustness to missing, "unknown" and unseen metadata (reliability masking);
+- an explainability study: EigenCAM, occlusion with faithfulness tests, and exact grouped Shapley values.
+
+Every result in this README comes from a committed run under `runs/` and is reported in full, with CIs and caveats, in [docs/results.md](docs/results.md). The withdrawn and fabricated figures listed below are documented in [docs/provenance.md](docs/provenance.md).
+
+## Results at a glance
+
+**Held-out test set:** used once (P5); 2,008 images and 1,494 lesions, lesion-grouped. Each model is a cross-validation ensemble of 15 members.
+
+| Model (frozen backbone + head) | Balanced accuracy [95% CI] | Macro-F1 | Macro AUROC |
+|---|---|---|---|
+| **DINOv2 + attention fusion (proposed)** | 0.685 [0.637, 0.736] | 0.678 | 0.959 |
+| DINOv2 image-only | 0.685 [0.634, 0.736] | 0.656 | 0.958 |
+| DINOv2 + concatenation | 0.701 [0.655, 0.750] | 0.677 | 0.958 |
+| DINOv2 + attention + reliability masking (extension) | 0.701 [0.654, 0.750] | 0.677 | 0.956 |
+| ResNet-50 image-only | 0.614 [0.566, 0.660] | 0.604 | 0.923 |
+| EfficientNet-B0 image-only | 0.636 [0.587, 0.680] | 0.613 | 0.941 |
+
+These are selected arms; all 12 are in docs/results.md (P5). Differences between rows are not significant unless stated below. The values are ensembles, so they are not comparable with the development CV values, which score single models.
+
+**Conclusions.** H1, Objective 6 and H2 are pre-registered decisions; the robustness and explainability findings are descriptive.
+
+| Question | Answer |
+|---|---|
+| H1: attention fusion beats image-only and concatenation (DINOv2 fixed) | **Not supported.** All three comparisons were inconclusive, in CV and on test. At member level, attention − image-only is about zero on test. |
+| Objective 6: proposed system vs ResNet-50 / EfficientNet-B0 | **Partly supported.** In development CV it was an improvement over both baselines. On test it was an improvement over ResNet-50, but inconclusive against EfficientNet-B0 (balanced accuracy +0.049 [−0.004, +0.105], Holm p = 0.067; macro-F1 +0.065, Holm p = 0.014). The gain comes mainly from the DINOv2 backbone, not from fusion. |
+| H2: reliability conditioning helps beyond masking augmentation | **Not confirmed** (inconclusive in all three metadata states). On test, under "unknown", balanced accuracy favoured the reliability mask (+0.029, Holm p = 0.013), but macro-F1 did not (−0.009). |
+| Robustness (descriptive) | In a synthetic stress test with every field set to "unknown", fusion models without reliability masking lose melanoma recall (test, concatenation: 0.62 → 0.27). Reliability masking avoids this state-specific drop by construction, but at a melanoma-recall cost: attention_relmask has 0.55 when metadata are lost, against 0.60 for image-only (the CIs overlap). Exclude "unknown" fields or recode them as missing before inference. |
+| Explainability (Objective 5; development data) | See below. |
+
+**Explainability findings** (Objective 5; development data):
+- **What drives the model.** The image carries about 80% of the exact Shapley attribution (share of |φ| for the predicted-class probability), and metadata about 20%. These shares depend on the grouping (one image player against three metadata players) and on the background. The attention weights put 77% on the metadata tokens, so attention weights must not be presented as an explanation.
+- **The "unknown" site code** raises the nv probability by about +0.05 to +0.07, relative to the background mix of recorded sites.
+  - It is the largest positive site effect, but foot, ear, genital and trunk come close.
+  - It also pushes the few unknown-site melanomas towards nv.
+  - It is a learned dataset association, not proof of a spurious shortcut.
+- **Occlusion** maps are a faithful ordering: better than random on both deletion and insertion, with caveats.
+- **EigenCAM** is class-agnostic and is not shown to be faithful to the classifier. Use it only as a backbone-level visualisation.
+
+**Numbers that must not be used:**
+- **78.38%** ("test accuracy" in the synopsis Conclusion) is **fabricated**: no such experiment was run.
+- The historical **49.66% / 80.44% / 80.00%** results are **withdrawn**: no checkpoint, predictions or log exist.
+
+See [docs/synopsis_errata.md](docs/synopsis_errata.md).
+
+## How the study was run
+
+**Design:**
+- **Development data.** 8,005 images (train + validation), split into 5 lesion-grouped, class-stratified folds. For each outer fold k, a model is trained on 3 folds, early-stopped and tuned on fold (k+1) mod 5, and evaluated on fold k (no refit). Seeds 0, 1 and 2.
+- **Test set.** 2,008 images, kept apart and evaluated **once**, under a protocol committed and tagged (`p5-approved`) before any test label, test prediction or test metric was computed. Test features had been extracted earlier, but were never used for training, tuning or selection.
+
+**Statistics:**
+- **Cross-validation comparisons** use the corrected resampled t-test (Nadeau–Bengio; 5 fold-level differences, df = 4), with Holm correction.
+- **Test comparisons** use a lesion-grouped paired bootstrap.
+- **Decision rule.** Every decision needs both balanced accuracy and macro-F1, with a smallest effect of interest of 0.02. AUROC is descriptive only.
+
+**Integrity safeguards:**
+- **Plans and review.** From P3 onwards, every experiment had a written plan committed before its full run, and an adversarial code review. P2 had a code review but no written plan.
+- **Audits.** The write-ups of P3–P6 were independently audited for numbers and claims before they were committed.
+- **Commit order.** From P5 onwards, raw results were committed before the write-up. In P2–P4 they were committed in the same commit as the write-up.
+- **No overwriting.** The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite existing outputs.
+
+## Repository layout
+
+```text
+src/
+  data/dataset.py              load splits, features and CV folds (aligned by image_id)
+  preprocessing/               clinical encoder (26-d, train-fitted), image checks
+  feature_extraction/          DINOv2 and ResNet-50 / EfficientNet-B0 feature extractors
+  models/fusion.py             FusionNet: image / clinical / concat / gated / attention (+ reliability extension)
+  training/                    shared trainer, CV runner, comparisons, fusion experiment definitions
+  evaluation/                  metrics, bootstrap and t-tests, metadata degradation, final-test helpers
+  explain/xai.py               EigenCAM, occlusion, deletion/insertion, exact grouped Shapley
+  baselines/image_baseline.py  v1 baseline code (MLP); also the class list, label encoding and seeding used everywhere
+scripts/                       phase runners (run_*.py, p6_posthoc.py) plus data-preparation and extraction scripts
+tests/                         unit tests (python -m unittest)
+data/processed/HAM10000/       splits, CV folds, clinical features, cached image features (tracked)
+data/raw/HAM10000/             metadata CSVs (tracked); images/ is NOT tracked (2.7 GB)
+runs/                          every committed experiment record (results.json, predictions, comparisons)
+artifacts/                     v1 baseline model and the fitted clinical preprocessor
+reports/                       dataset-validation and clinical-metadata summaries from the root-level scripts
+docs/                          results, architecture, protocols, provenance, synopsis errata
+```
+
+The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py`, `inspect_duplicates.py` (prints only) and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative.
+
+**Scripts that overwrite committed files without a guard.** These must not be re-run except as described under Data:
+- `create_dataset_splits.py`
+- `verify_ham10000.py` and `analyze_clinical_metadata.py` (they rewrite `reports/`)
+- `scripts/prepare_clinical_features.py`
+- `scripts/extract_dinov2_features.py`
+- `scripts/train_image_baseline.py` (the historical v1 artifacts)
+- `scripts/prepare_images.py`, which rewrites the image manifests
+
+## Setup (Windows 11, CPU only)
+
+Python 3.12. No GPU is needed: all backbones are frozen, and the heads are small.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cpu
+```
+
+`requirements.lock` is the exact recorded environment (torch 2.15.0+cpu, transformers 5.24.0, scikit-learn 1.9.1).
+
+**Torch threads.** Bit-exact reproduction also depends on 4 torch threads. This is recorded as `torch_threads` in each CV `results.json` and in `runs/p5_test/attempt_1/environment.json`.
+- `run_baselines.py`, `run_fusion.py`, `run_backbones.py` and `run_robustness.py` do not set the count; they use torch's default, which was 4 on the original 4-core CPU.
+- On other hardware, set it before running (for example `$env:OMP_NUM_THREADS = "4"` in PowerShell), then check `torch_threads` in the new `results.json`.
+- A different CPU may still not reproduce bit for bit.
+
+**Setup notes elsewhere.** Use [docs/windows11_setup.md](docs/windows11_setup.md) only for PowerShell activation troubleshooting (§2). Its install, merge and extraction steps predate `requirements.lock` and must not be followed.
+
+**Pretrained weights** are needed only for P6 and for feature re-extraction.
+- `run_xai.py` and `extract_cnn_features.py` load them with `local_files_only=True` at the revisions recorded in [docs/provenance.md](docs/provenance.md): `facebook/dinov2-base`, `microsoft/resnet-50` and `google/efficientnet-b0`. Download those exact revisions first, for example with `huggingface_hub.snapshot_download(repo_id, revision=...)`.
+- `extract_dinov2_features.py` does not pin a revision.
+
+## Data
+
+The split CSVs, CV folds, clinical features and cached image features are committed. **Do not regenerate them.** A different library version could produce a different split, and every result depends on these exact files (hashes in [docs/provenance.md](docs/provenance.md)).
+
+The raw images are needed only to re-extract features or to run the image explanations (P6):
+1. Download HAM10000 (Harvard Dataverse or the Kaggle mirror).
+2. Put the JPEGs in `data/raw/HAM10000/images/`.
+3. Run:
+
+   ```powershell
+   python scripts/prepare_images.py
+   ```
+
+   It fails on any SHA-256 mismatch, so a successful run proves the images are identical to the ones used. It rewrites the committed image manifests; `git diff` should then show no change.
+
+## Running the tests
+
+```powershell
+python -m unittest discover -s tests -p "test_*.py"
+```
+
+## Reproducing the experiments
+
+Each phase runner writes to `runs/<phase>/` and **refuses to overwrite** an existing result.
+- To re-run a phase that has an `--out-dir` option, pass a new folder.
+- `run_xai.py` and `p6_posthoc.py` take no options:
+  - for `run_xai.py`, call `main(out=Path(...))` from Python with a new folder, or move `runs/p6_xai` aside;
+  - `p6_posthoc.py` reads `runs/p6_xai` and writes `runs/p6_posthoc` (both hard-coded), so move `runs/p6_posthoc` aside to re-run it.
+
+| Phase | Command | What it does |
+|---|---|---|
+| P1 | `python scripts/make_cv_folds.py` | Confirms the committed CV folds (never rewrites them) |
+| P2 | `python scripts/run_baselines.py` (`--check-v1` reproduces the historical v1 baseline) | Majority, metadata-only and image-only baselines |
+| P3 | `python scripts/run_fusion.py` | 11 FusionNet arms on DINOv2 (image, clinical, concat, gated, attention, controls, extension arms) |
+| P3b | `python scripts/run_backbones.py` | ResNet-50 and EfficientNet-B0 under the identical protocol, using the committed CNN features (`scripts/extract_cnn_features.py` produced them; it refuses to run while they exist) |
+| P4 | `python scripts/run_robustness.py` | Metadata degradation (missing / unknown / unseen; 19 conditions) |
+| P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | One-shot held-out test. The test set is now spent. |
+| P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
+
+DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 h on CPU. The cached features must be kept, not regenerated.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6), results and write-ups (P2–P6; audited from P3), phase by phase |
+| [docs/architecture.md](docs/architecture.md) | System design: data flow, encoders, fusion models, training, evaluation, explainability |
+| [docs/synopsis_errata.md](docs/synopsis_errata.md) | Claim-by-claim corrections to the submitted synopsis, with evidence |
+| [docs/p5_test_protocol.md](docs/p5_test_protocol.md) | The final test protocol, as approved before the test set was opened |
+| [docs/provenance.md](docs/provenance.md) | Hashes, model revisions, split and fold provenance, withdrawn results |
+| [docs/clinical_feature_contract.md](docs/clinical_feature_contract.md) | The 26-d clinical feature vector and its reliability semantics |
+
+## Rules for anyone continuing this work
+
+- **The test set is spent.** Never use it for model selection, tuning or new comparisons. Every new experiment uses the development folds.
+- **Keep the committed inputs.** Never regenerate the split, the folds or the cached embeddings. Add new files alongside them instead.
+- **Write the plan before the full run.** Disclose any preview of results.
+- **Commit raw results before writing them up.**
+- **Never cite 78.38%, 49.66%, 80.44% or 80.00%.**
+
+## Limitations
+
+- **Single dataset.** One dataset (HAM10000) and one held-out split from the same distribution: no external validation.
+- **Lesion-grouped splits, not patient-grouped.** HAM10000 has no patient IDs.
+- **Frozen backbones at 224×224** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only.
+- **Synthetic degradation.** The metadata degradation is synthetic and missing completely at random (MCAR); the "unknown"-state test is a worst-case stress test.
+- **Explanations not clinically validated.** No dermatologist assessed them.
+- **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. The planned sensitivity check, treating it as missing, has not been run.

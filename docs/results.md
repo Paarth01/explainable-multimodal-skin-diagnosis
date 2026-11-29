@@ -1116,7 +1116,7 @@ How firm these labels are:
 4. **For class-specific visual explanations, use occlusion** (of the methods tested).
    - It passes the faithfulness checks, subject to the circularity caveat and to the non-neutral grey substrate.
    - The randomisation pass shows only that the maps depend on the trained head.
-   - Single-block maps are nearly flat (every block within ±0.011) for 11 of the 49 images, all predicted with p ≥ 0.988. That is half of the 22 predictions with p ≥ 0.98. Their block ordering can still be informative.
+   - Single-block maps are nearly flat (every block within ±0.011) for 14 of the 49 images, all predicted with p ≥ 0.988. That is 14 of the 22 predictions with p ≥ 0.98. Their block ordering can still be informative. (Corrected after commit `b217057`, which said 11 of 49 and "half of the 22"; see the correction note below.)
    - In 2 more images (both predicted nv), every block raises p(nv), by 0.07–0.25 (post-hoc).
 5. **EigenCAM can be shown only as a backbone-level visualisation.** It is class-agnostic, it has an ambiguous sign, it is not shown to be faithful to the classifier (the sign-rule orientation is worse than random on insertion) and it shows no agreement with occlusion on average. It must not be described as showing why the model made a diagnosis.
 6. **Not shown:**
@@ -1125,6 +1125,8 @@ How firm these labels are:
    - explanations on the test set (not run, because the test set is used);
    - causal effects of the features (interventional Shapley values describe the model on partly off-distribution inputs, not the patients);
    - explanations of the other arms (e.g. attention_relmask, which would remove the unknown-code effect by construction).
+
+**Correction (2026-11-29, after commit `b217057`).** Conclusion 4 originally said that single-block occlusion maps are nearly flat for "11 of the 49 images", "half of the 22 predictions with p ≥ 0.98". By the stated definition (every block within ±0.011), the committed maps in `runs/p6_xai/image_maps.npz` give **14 of 49** images, all with p ≥ 0.988, i.e. 14 of the 22 predictions with p ≥ 0.98. The earlier count used only the 13 maps whose largest drop is below 0.001 (11 flat + 2 in which every block raises the target probability) and missed 3 flat maps whose largest drop lies between 0.001 and 0.004. Found by the documentation audit; no other number or conclusion changes.
 
 ### Status of synopsis Objective 5
 
