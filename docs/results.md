@@ -5,8 +5,30 @@ Every number here comes from a saved run under `runs/`.
   - P2–P4 and P7 are cross-validation results on the development pool (train + validation, 8,005 images).
   - The held-out test split was used **exactly once**, in P5 (tag `p5-approved`, `runs/p5_test/attempt_1/`), and must never be used again.
   - P6 explains development data only.
-- **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, and P7 in `sensitivity.json`.
-- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the P5 final status table and the P6 and P7 conclusions.
+  - P8 analyses development data and the stored P5 results. It reads no test labels and re-evaluates nothing on test.
+- **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, P7 in `sensitivity.json`, and P8 in its `results.json`.
+- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P8 conclusions.
+
+## Summary: synopsis objectives and expected outcomes
+
+Added on 2026-11-29 as an index for the final report. Each row points to the section that reports it in full. Only the rows marked "pre-registered" are confirmatory decisions; the rest are descriptive.
+
+| Synopsis item | Status | Headline | Where |
+|---|---|---|---|
+| Objective 1: frozen DINOv2 image encoder | Done, at 224 × 224 instead of 518 (errata C1) | The same cached image features in every DINOv2 arm | architecture.md; provenance.md |
+| Objective 2: metadata encoder | Done, with one-hot sex and site and separate missing / "unknown" / unseen states instead of label encoding (errata C2) | 26-column vector | clinical_feature_contract.md |
+| Objective 3: attention-based fusion | Done: multi-head attention over 4 tokens (image, age, sex, site) | Attention weights are not importance (P6 §1) | P3; architecture.md |
+| Objective 4: classifier and metrics | Done: class-weighted MLP head; primary metrics balanced accuracy and macro-F1 | Accuracy, precision, recall, F1 and per-class metrics in P8 | P3; P5; P8 §A, §C |
+| Objective 5: explanations | Done, with exact grouped Shapley values in place of SHAP DeepExplainer (errata C4) and occlusion added (errata C5) | Image ≈ 80% of the Shapley attribution; occlusion beats random on deletion and insertion under the same grey-block perturbation (a consistency check, not proof of correctness); EigenCAM not shown to be faithful | P6; P8 §G |
+| H1 (pre-registered): attention fusion vs image-only and concatenation | Not supported: inconclusive in all 3 comparisons, in CV and on test | Test balanced accuracy 0.685 (attention), 0.685 (image-only), 0.701 (concatenation) | P3; P5 family A |
+| Objective 6 (pre-registered): vs ResNet-50 and EfficientNet-B0 | Partly supported | CV: improvement over both. Test: improvement over ResNet-50 (+0.072), inconclusive against EfficientNet-B0 (+0.049). The gain comes mainly from the backbone. | P3b; P5 family B |
+| H2 (extension, pre-registered): reliability conditioning beyond masking augmentation | Not confirmed: inconclusive in all 3 metadata states | — | P4; P5 family C |
+| Expected Outcome 1: operational prototype | Delivered as a research prototype (`scripts/diagnose.py`); not a medical device | Demos in `runs/prototype_demo/` | README.md "Single-case prototype" |
+| Expected Outcome 2: image-only / metadata-only / fused ablation | Done, with the backbone and recipe fixed | Test balanced accuracy: metadata-only 0.338, image-only 0.685. Every image-based model is far above metadata-only; fusion adds no shown gain over image-only. | P3; P5; P8 §B |
+| Expected Outcome 3: metrics and significance tests against the CNN baselines | Done: corrected resampled t-test (CV) and lesion-grouped paired bootstrap (test) | Per-class precision / recall / F1 against the baselines in P8 §A and §C | P3b; P5; P8 |
+| Expected Outcome 4: case studies | Done | 7 case figures combining image explanations with grouped Shapley values | P8 §G |
+| Expected Outcome 5: a definitive yes/no on fusion | The answer is "not shown"; equivalence within ±0.02 was not established either | — | P5 "Final status" |
+| Age 0 treated as missing (pre-registered sensitivity analysis) | All 3 H1 decisions unchanged (weak evidence: all were already inconclusive) | — | P7 |
 
 ## Protocol (applies to every experiment)
 
@@ -1419,6 +1441,18 @@ All of P8 is **post-hoc and descriptive**. No decision depends on it, and nothin
 | Recall | 0.49 | 0.66 | 0.61 | 0.53 | 0.57 | 0.85 | 0.70 |
 | F1 | 0.45 | 0.63 | 0.58 | 0.52 | 0.48 | 0.89 | 0.66 |
 
+**Per-class precision / recall / F1 against the image-only baselines** (development CV, mean over 15 runs; each cell is precision / recall / F1). These values were read from `results.json` during the 2026-11-29 documentation pass; nothing was recomputed.
+
+| Arm | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| DINOv2 attention (proposed) | 0.44 / 0.49 / 0.45 | 0.60 / 0.66 / 0.63 | 0.56 / 0.61 / 0.58 | 0.53 / 0.53 / 0.52 | 0.42 / 0.57 / 0.48 | 0.94 / 0.85 / 0.89 | 0.64 / 0.70 / 0.66 |
+| DINOv2 image-only | 0.43 / 0.48 / 0.44 | 0.59 / 0.68 / 0.63 | 0.55 / 0.60 / 0.57 | 0.45 / 0.49 / 0.46 | 0.42 / 0.58 / 0.48 | 0.93 / 0.83 / 0.88 | 0.64 / 0.71 / 0.67 |
+| ResNet-50 image-only | 0.36 / 0.45 / 0.39 | 0.45 / 0.51 / 0.48 | 0.49 / 0.52 / 0.50 | 0.28 / 0.32 / 0.29 | 0.37 / 0.48 / 0.42 | 0.91 / 0.83 / 0.86 | 0.55 / 0.61 / 0.57 |
+| EfficientNet-B0 image-only | 0.41 / 0.50 / 0.45 | 0.48 / 0.51 / 0.49 | 0.51 / 0.57 / 0.54 | 0.30 / 0.27 / 0.28 | 0.40 / 0.51 / 0.45 | 0.91 / 0.83 / 0.87 | 0.53 / 0.59 / 0.55 |
+
+- The proposed model is close to DINOv2 image-only in every class except df (F1 0.52 against 0.46; 90 development images).
+- On akiec, EfficientNet-B0 (F1 0.45) is level with the proposed model (0.45) and slightly above DINOv2 image-only (0.44). In every other class, both DINOv2 models have higher F1 than both CNN baselines; the gaps are largest for bcc, df and vasc.
+
 **t-statistics** of the pre-registered comparisons (corrected resampled t-test, df = 4; the p-values are those already reported):
 - **P3**, balanced accuracy / macro-F1:
   - attention − fusion_image: t = 0.57 / 0.78;
@@ -1461,6 +1495,30 @@ All p < 0.0001 (df = 4). Every DINOv2 image-based model tested is far above meta
 | F1 | 0.52 | 0.70 | 0.67 | 0.55 | 0.52 | 0.90 | 0.90 |
 | n | 71 | 115 | 213 | 25 | 210 | 1,343 | 31 |
 | Recall 95% CI (stored, lesion-grouped bootstrap) | [0.37, 0.67] | [0.59, 0.80] | [0.67, 0.81] | [0.24, 0.75] | [0.55, 0.72] | [0.83, 0.88] | [0.74, 0.97] |
+
+**Per-class test precision / recall / F1 against the image-only baseline ensembles** (from the stored confusion matrices; each cell is precision / recall / F1). Read from `results.json` during the 2026-11-29 documentation pass. These are descriptive: no per-class significance test was run, and df (25 images) and vasc (31) are too small for per-class interpretation.
+
+| Arm | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| DINOv2 attention (proposed) | 0.52 / 0.52 / 0.52 | 0.71 / 0.70 / 0.70 | 0.60 / 0.74 / 0.67 | 0.63 / 0.48 / 0.55 | 0.44 / 0.63 / 0.52 | 0.95 / 0.85 / 0.90 | 0.93 / 0.87 / 0.90 |
+| DINOv2 image-only | 0.51 / 0.56 / 0.53 | 0.65 / 0.69 / 0.67 | 0.61 / 0.70 / 0.65 | 0.52 / 0.52 / 0.52 | 0.44 / 0.60 / 0.51 | 0.94 / 0.85 / 0.89 | 0.77 / 0.87 / 0.82 |
+| ResNet-50 image-only | 0.50 / 0.59 / 0.54 | 0.56 / 0.60 / 0.58 | 0.58 / 0.61 / 0.59 | 0.42 / 0.32 / 0.36 | 0.41 / 0.56 / 0.47 | 0.91 / 0.84 / 0.88 | 0.83 / 0.77 / 0.80 |
+| EfficientNet-B0 image-only | 0.47 / 0.58 / 0.52 | 0.68 / 0.68 / 0.68 | 0.56 / 0.64 / 0.60 | 0.46 / 0.44 / 0.45 | 0.40 / 0.52 / 0.46 | 0.92 / 0.85 / 0.88 | 0.68 / 0.74 / 0.71 |
+
+**Macro-F1 and accuracy with all metadata missing** (stored P5 ensembles; `runs/p5_test/attempt_1/results.json`, `per_arm/<arm>/joint100_missing`). The P5 degradation table reports only balanced accuracy and per-class recall. These values were read during the 2026-11-29 documentation pass; nothing was re-evaluated.
+
+| Arm (ensemble) | Macro-F1: clean → 100% missing | Accuracy: clean → 100% missing |
+|---|---|---|
+| dinov2/concat | 0.677 → 0.648 | 0.795 → 0.785 |
+| dinov2/gated | 0.678 → 0.648 | 0.799 → 0.782 |
+| dinov2/attention (proposed) | 0.678 → 0.648 | 0.793 → 0.764 |
+| dinov2/concat_maskaug | 0.669 → 0.647 | 0.799 → 0.778 |
+| dinov2/gated_maskaug | 0.682 → 0.656 | 0.796 → 0.778 |
+| dinov2/attention_maskaug | 0.678 → 0.655 | 0.787 → 0.759 |
+| dinov2/attention_relmask | 0.677 → 0.659 | 0.790 → 0.789 |
+| dinov2/gated_relmask | 0.663 → 0.643 | 0.796 → 0.782 |
+
+DINOv2 image-only (no metadata) scores 0.656 macro-F1 and 0.786 accuracy. With all metadata missing, the proposed ensemble keeps its balanced accuracy (0.685 in both conditions) but loses about 0.03 in both macro-F1 and accuracy. Its macro-F1 is then 0.008 below DINOv2 image-only, which is not significant and was not shown to be non-inferior (P5 secondary contrast: −0.008 [−0.035, +0.021], uncorrected p = 0.56). Its accuracy is about 0.02 below (0.0214 from unrounded values; descriptive, not tested).
 
 **Reading these.**
 - Melanoma precision is low for every image-based model (0.40–0.44 on test; metadata-only 0.21). Between 56% and 60% of the images they predict as melanoma are not melanoma, mostly nv and bkl.

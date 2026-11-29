@@ -9,6 +9,8 @@ The repository also contains:
 - an extension that is not in the synopsis: robustness to missing, "unknown" and unseen metadata (reliability masking);
 - an explainability study: EigenCAM, occlusion with faithfulness tests, and exact grouped Shapley values.
 
+**Positioning.** Metadata-driven attention or gating of image features, missingness indicators and quality-aware fusion all have prior work, including a peer-reviewed MetaBlock extension for missing metadata (2025) and 2026 preprints on metadata masking and availability-aware fusion for skin lesions (see [docs/synopsis_errata.md](docs/synopsis_errata.md), "Prior work and references to add"). The contribution here is the controlled, pre-registered study and its results, not a new fusion block.
+
 Every result in this README comes from a committed run under `runs/` and is reported in full, with CIs and caveats, in [docs/results.md](docs/results.md). The withdrawn and fabricated figures listed below are documented in [docs/provenance.md](docs/provenance.md).
 
 ## Results at a glance
@@ -19,20 +21,22 @@ Every result in this README comes from a committed run under `runs/` and is repo
 |---|---|---|---|
 | **DINOv2 + attention fusion (proposed)** | 0.685 [0.637, 0.736] | 0.678 | 0.959 |
 | DINOv2 image-only | 0.685 [0.634, 0.736] | 0.656 | 0.958 |
+| Metadata-only (age, sex, site; no image features) | 0.338 [0.288, 0.387] | 0.220 | 0.740 |
 | DINOv2 + concatenation | 0.701 [0.655, 0.750] | 0.677 | 0.958 |
 | DINOv2 + attention + reliability masking (extension) | 0.701 [0.654, 0.750] | 0.677 | 0.956 |
 | ResNet-50 image-only | 0.614 [0.566, 0.660] | 0.604 | 0.923 |
 | EfficientNet-B0 image-only | 0.636 [0.587, 0.680] | 0.613 | 0.941 |
 
-These are selected arms; all 12 are in docs/results.md (P5). Differences between rows are not significant unless stated below. The values are ensembles, so they are not comparable with the development CV values, which score single models.
+These are selected arms; all 12 are in docs/results.md (P5). Differences between rows are not significant unless stated below. The exception is metadata-only: it was not tested against the other rows on test, but its CI does not overlap theirs. The values are ensembles, so they are not comparable with the development CV values, which score single models.
 
-**Conclusions.** H1, Objective 6 and H2 are pre-registered decisions; the robustness and explainability findings are descriptive.
+**Conclusions.** H1, H2 and the Objective 6 baseline comparison are pre-registered decisions; the metadata-only ablation (post-hoc) and the robustness and explainability findings are descriptive.
 
 | Question | Answer |
 |---|---|
 | H1: attention fusion beats image-only and concatenation (DINOv2 fixed) | **Not supported.** All three comparisons were inconclusive, in CV and on test. At member level, attention − image-only is about zero on test. |
 | Objective 6: proposed system vs ResNet-50 / EfficientNet-B0 | **Partly supported.** In development CV it was an improvement over both baselines. On test it was an improvement over ResNet-50, but inconclusive against EfficientNet-B0 (balanced accuracy +0.049 [−0.004, +0.105], Holm p = 0.067; macro-F1 +0.065, Holm p = 0.014). The gain comes mainly from the DINOv2 backbone, not from fusion. |
 | H2: reliability conditioning helps beyond masking augmentation | **Not confirmed** (inconclusive in all three metadata states). On test, under "unknown", balanced accuracy favoured the reliability mask (+0.029, Holm p = 0.013), but macro-F1 did not (−0.009). |
+| Ablation (Objective 6; the metadata-only comparison is post-hoc): image-only, metadata-only and fused, with the same backbone and recipe | **Done.** Metadata alone is weak (test balanced accuracy 0.338). Every DINOv2 image-based model tested is far above it (development CV +0.32 to +0.34, post-hoc), and fusion adds no shown gain over image-only (H1). |
 | Robustness (descriptive) | In a synthetic stress test with every field set to "unknown", fusion models without reliability masking lose melanoma recall (test, concatenation: 0.62 → 0.27). Reliability masking avoids this state-specific drop by construction, but at a melanoma-recall cost: attention_relmask has 0.55 when metadata are lost, against 0.60 for image-only (the CIs overlap). Exclude "unknown" fields or recode them as missing before inference. |
 | Explainability (Objective 5; development data) | See below. |
 
@@ -54,7 +58,8 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 **More results.** Supplementary descriptive results are in docs/results.md (P8), with figures in `runs/p8_supplementary/figures/`. They include:
 - accuracy for every main model in CV and on test, and macro precision in CV;
 - melanoma precision/recall/F1 on test for every main model;
-- per-class precision/recall/F1 for the proposed model in CV and on test (all arms in `runs/p8_supplementary/results.json`);
+- per-class precision/recall/F1 for the proposed model and the three image-only baselines (DINOv2, ResNet-50, EfficientNet-B0), in CV and on test (all arms in `runs/p8_supplementary/results.json`);
+- test macro-F1 and accuracy with all metadata missing;
 - confusion matrices;
 - performance by acquisition source;
 - melanoma sensitivity at fixed specificity;
@@ -201,7 +206,7 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
   - notes and caveats.
 - **"Unknown" values.** Sex or site recorded as "unknown" is recoded as missing by default, because of the P4–P6 finding; `--keep-unknown` disables this.
   - The proposed model was trained without masking augmentation, so it never saw a missing sex or site in training (clinical_feature_contract.md).
-  - The recoding was not evaluated on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764.
+  - The recoding was not evaluated on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 (results.md, P8 §C).
 - **Development images.** If the image is a development image (recognised from its embedding), the report says so: 9 of the 15 members trained on it. It also checks that the held-out seed-0 member reproduces its saved P3 prediction.
 - **Demos.** `runs/prototype_demo/` holds three development-image reports, including one melanoma recorded with site "unknown", with and without recoding.
   - Most members trained on these images, so the demo predictions are in-sample and optimistic.
@@ -239,6 +244,9 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 - **Lesion-grouped splits, not patient-grouped.** HAM10000 has no patient IDs.
 - **Frozen backbones at 224×224** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only.
 - **Synthetic degradation.** The metadata degradation is synthetic and missing completely at random (MCAR); the "unknown"-state test is a worst-case stress test.
+- **Development-to-test shift.** Individual members of every image-based model scored higher balanced accuracy on test than in development CV, by +1.9 to +4.7 points, most for the CNN baselines. The cause is not established. The shift narrows the member-level gaps to the baselines (attention − EfficientNet-B0: +0.090 in CV, +0.068 on test; results.md P5, item 6).
+- **Many uncorrected exploratory tests.** Only the pre-registered decisions are Holm-corrected. The secondary and post-hoc tests are not (42 in the P3b secondary family alone, plus the secondary and descriptive comparisons in P2, P3, P4, P5, P6, P7 and P8), so a single p < 0.05 among them is hypothesis-generating only.
+- **Calibration.** Class-weighted training leaves the single models poorly calibrated (development ECE 0.10–0.18 for the image-based arms). On every backbone the attention arm has the highest ECE of the three arms compared (0.143 / 0.176 / 0.156, against 0.104 / 0.132 / 0.138 for concatenation; results.md P3b). The prototype averages the 15 attention members. On test, with metadata as recorded, that ensemble's ECE is 0.048 (results.md P5, "ensemble calibration"), which is not comparable with the development values because averaging lowers confidence. Its probabilities were never recalibrated or validated as clinical risks, and should not be read as such.
 - **Explanations not clinically validated.** No dermatologist assessed them.
 - **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. A sensitivity check that treats it as missing instead (P7, development data):
   - left all three H1 decisions unchanged, which is weak evidence because all three were already "inconclusive";

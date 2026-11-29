@@ -37,8 +37,13 @@ def prepare_metadata(age, sex, site, keep_unknown: bool = False) -> tuple[pd.Dat
             site = None
             notes.append('site "unknown" was recoded as missing (recorded "unknown" values push the model towards nv; see results.md P4-P6)')
     age = np.nan if age in (None, "") else float(age)
+    if np.isinf(age) or age < 0 or age > 130:  # also keeps age_scaled finite after the float32 cast
+        raise ValueError(f"age must be a number of years from 0 to 130, or empty (missing), not {age}")
     if np.isnan(age):
         notes.append("age is missing: the training-fold median is used")
+    elif age > 85:
+        shown = str(age).removesuffix(".0")
+        notes.append(f"age {shown} is above 85, the oldest age in HAM10000 (ages 0-85): the model is extrapolating")
     return pd.DataFrame({"age": [age], "sex": [sex], "localization": [site]}), notes
 
 

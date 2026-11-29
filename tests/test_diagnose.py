@@ -48,6 +48,16 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(m["sex"].iloc[0], "unknown")
         self.assertTrue(np.isnan(m["age"].iloc[0]))
 
+    def test_age_must_be_finite_and_non_negative_and_old_ages_are_noted(self):
+        for bad in ("inf", "-inf", -5, 131, "1e40"):
+            with self.assertRaises(ValueError):
+                prepare_metadata(bad, "male", "back")
+        _, notes = prepare_metadata(90, "male", "back")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("age 90 is above 85", notes[0])
+        self.assertIn("age 85.000001 is", prepare_metadata("85.000001", "male", "back")[1][0])
+        self.assertEqual(prepare_metadata(85, "male", "back")[1], [])
+
 
 class TestExplainCase(unittest.TestCase):
     def test_ensemble_probabilities_shapley_efficiency_and_occlusion(self):
