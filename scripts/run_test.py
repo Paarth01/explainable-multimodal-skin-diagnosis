@@ -46,9 +46,9 @@ REAL_EXPECTED = {
     "image_features/dinov2_test_embeddings.npy": "f7140031c515ff43ba8fcf13aa04f023de6f28558efd24e72b80877037034f11",
     "image_features/resnet50_test_embeddings.npy": "manifest",
     "image_features/efficientnet_b0_test_embeddings.npy": "manifest",
-    "image_features/dinov2_test_index.csv": "FILL_AT_APPROVAL",
-    "image_features/resnet50_test_index.csv": "FILL_AT_APPROVAL",
-    "image_features/efficientnet_b0_test_index.csv": "FILL_AT_APPROVAL",
+    "image_features/dinov2_test_index.csv": "3ab49d70308c3c3d231bab381c730e9cc6ef66dbc95a8920c37f4b3001647cff",
+    "image_features/resnet50_test_index.csv": "3ab49d70308c3c3d231bab381c730e9cc6ef66dbc95a8920c37f4b3001647cff",
+    "image_features/efficientnet_b0_test_index.csv": "3ab49d70308c3c3d231bab381c730e9cc6ef66dbc95a8920c37f4b3001647cff",
 }
 DEGRADED = [f"dinov2/{a}" for a in ("concat", "gated", "attention", "concat_maskaug", "gated_maskaug",
                                     "attention_maskaug", "attention_relmask", "gated_relmask")]

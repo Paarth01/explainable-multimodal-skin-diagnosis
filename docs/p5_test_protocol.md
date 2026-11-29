@@ -1,6 +1,6 @@
 # P5 — Final test-set evaluation protocol
 
-**Status: DRAFT v2, design decisions recorded (§13).** It has been revised after an adversarial review of v1 (3 lenses, each checked by a skeptic; 19 confirmed issues, all addressed below). Nothing here has been executed. No test label, test prediction or test metric has been computed by any project code.
+**Status: FINAL — approved for execution at the commit tagged `p5-approved` (2026-11-29).** The single test run starts only after the project owner's explicit go-ahead. Before that tag, no test label, test prediction or test metric was computed by any project code.
 
 The test split is evaluated **once**. Every choice that could affect the result is fixed here before execution.
 
@@ -28,7 +28,7 @@ The test split is evaluated **once**. Every choice that could affect the result 
 - `test.csv`: SHA-256 `c52154e4c509c3a0a55b0573716364e0f9773232fc2fe36740534d1c78c9f63f` (from `docs/provenance.md`).
 - `dinov2_test_embeddings.npy`: SHA-256 `f7140031c515ff43ba8fcf13aa04f023de6f28558efd24e72b80877037034f11` (from `docs/provenance.md`).
 - `resnet50_test_embeddings.npy` and `efficientnet_b0_test_embeddings.npy`: must match `embeddings_sha256` in their own manifests.
-- The three `*_test_index.csv` files: SHA-256 values to be written here at step 5. All three are already tracked by git.
+- The three `*_test_index.csv` files (`dinov2`, `resnet50`, `efficientnet_b0`): SHA-256 `3ab49d70308c3c3d231bab381c730e9cc6ef66dbc95a8920c37f4b3001647cff`. All three are byte-identical: every extractor wrote the same columns in the same row order. They are tracked by git and were hashed at step 5 (2026-11-29) by reading bytes only.
 
 ## 2. What is frozen
 
@@ -234,3 +234,12 @@ Tests were added for the guard (in a temporary git repository), the crash rule a
 - **Repository:** `runs/` and the working tree were untouched.
 
 Remaining before execution (§0 step 5): fill in the three index-file hashes (§1 and `REAL_EXPECTED` in `scripts/run_test.py`), commit, tag `p5-approved`, and the owner's explicit approval.
+
+## Finalisation (§0 step 5, 2026-11-29)
+
+- **Pre-flight.** The runner's own hash verification passed for all 7 test files. It read bytes only and parsed nothing:
+  - `test.csv` and `dinov2_test_embeddings.npy` match `docs/provenance.md`;
+  - the ResNet-50 and EfficientNet-B0 test embeddings match their manifests;
+  - the index files match the value above.
+- **Approval.** `REAL_EXPECTED` in `scripts/run_test.py` is filled in, and this commit is tagged `p5-approved`.
+- **Execution.** `python scripts/run_test.py` (no options). It runs only at this tag, with a clean tree outside `runs/p5_test/`.
