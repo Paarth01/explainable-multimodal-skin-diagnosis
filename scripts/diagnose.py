@@ -29,6 +29,7 @@ from src.baselines.image_baseline import CLASSES
 from src.explain.diagnose import PLAYERS, explain_case, prepare_metadata
 from src.explain.xai import GRID, dino_tokens, load_dinov2, occlude, overlay
 from src.models.ensemble import Ensemble
+from src.training.trainer import predict_proba
 
 ENSEMBLE = ROOT / "artifacts" / "attention_ensemble"
 NAMES = {"akiec": "actinic keratosis / intraepithelial carcinoma", "bcc": "basal cell carcinoma",
@@ -37,7 +38,9 @@ NAMES = {"akiec": "actinic keratosis / intraepithelial carcinoma", "bcc": "basal
 CAVEATS = [
     "Research prototype; not a medical device and not for clinical decisions.",
     "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
-    "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5).",
+    "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5), "
+    "with metadata as recorded. The default recoding of \"unknown\" to missing was not evaluated on test; with all metadata "
+    "missing the test ensemble also scored 0.685.",
     "Attention fusion was not shown to improve on the image-only model (H1 not supported).",
     "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
     "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
@@ -45,11 +48,30 @@ CAVEATS = [
 ]
 
 
-def dev_status(image_id: str):
-    """Fold membership if the image is in the development pool (train + validation); None otherwise."""
-    folds = pd.read_csv(ROOT / "data" / "processed" / "HAM10000" / "cv_folds.csv", usecols=["image_id", "fold"])
-    row = folds[folds["image_id"] == image_id]
-    return None if row.empty else int(row["fold"].iloc[0])
+DATA = ROOT / "data" / "processed" / "HAM10000"
+CLS_TOL, PROBA_TOL = 1e-3, 1e-4  # the P6 tolerances for recomputed CLS tokens and probabilities
+
+
+def find_development_image(cls: np.ndarray):
+    """Closest cached development embedding (train + validation only; no test file is read): (image_id, max |diff|)."""
+    best = (None, float("inf"))
+    for part in ("train", "validation"):
+        emb = np.load(DATA / "image_features" / f"dinov2_{part}_embeddings.npy", mmap_mode="r")
+        idx = pd.read_csv(DATA / "image_features" / f"dinov2_{part}_index.csv")
+        diff = np.abs(np.asarray(emb[idx["row_index"].to_numpy()], dtype=np.float32) - cls[None, :]).max(1)
+        j = int(diff.argmin())
+        if diff[j] < best[1]:
+            best = (str(idx["image_id"].iloc[j]), float(diff[j]))
+    return best
+
+
+def recorded_metadata(image_id: str) -> pd.DataFrame:
+    for part in ("train", "validation"):
+        df = pd.read_csv(DATA / f"{part}.csv", usecols=["image_id", "age", "sex", "localization"])
+        row = df[df["image_id"] == image_id]
+        if not row.empty:
+            return row[["age", "sex", "localization"]].reset_index(drop=True)
+    raise KeyError(image_id)
 
 
 def figure(rgb, eig, occ, phi, title, target):
@@ -87,7 +109,10 @@ def main(argv=None) -> None:
         sys.exit(f"{a.out} exists; refusing to overwrite.")
     ens = Ensemble(a.ensemble)
     torch.set_num_threads(int(ens.manifest["environment"]["torch_threads"]))
-    meta, notes = prepare_metadata(a.age, a.sex, a.site, a.keep_unknown)
+    try:
+        meta, notes = prepare_metadata(a.age, a.sex, a.site, a.keep_unknown)
+    except ValueError as e:
+        sys.exit(str(e))
     known_sites = {c.replace("_", " ") for c in ens.clinical[0].localization_categories_ if not c.startswith("__")}
     if meta["localization"].iloc[0] is not None and meta["localization"].iloc[0] not in known_sites:
         notes.append(f'site "{meta["localization"].iloc[0]}" was not seen in training: it is encoded as unseen (flag 0)')
@@ -98,21 +123,51 @@ def main(argv=None) -> None:
     r = explain_case(ens, tokens[0, 0], tokens[1:, 0], tokens[0, 1:], meta)
     target = CLASSES[r["predicted_index"]]
     image_id = a.image.stem
-    fold = dev_status(image_id)
+    match_id, cls_diff = find_development_image(tokens[0, 0])
     check = None
-    if fold is not None:
-        notes.append(f"{image_id} is a development image (fold {fold}): 9 of the 15 members trained on it, 3 used it "
-                     "for early stopping and 3 held it out, so this is NOT an out-of-sample prediction.")
+    if cls_diff <= CLS_TOL:
+        folds = pd.read_csv(DATA / "cv_folds.csv", usecols=["image_id", "fold"])
+        fold = int(folds.loc[folds["image_id"] == match_id, "fold"].iloc[0])
+        image_id = match_id
+        notes.append(f"This image matches development image {match_id} (fold {fold}; CLS max difference {cls_diff:.1e}): "
+                     "9 of the 15 members trained on it, 3 used it for early stopping and 3 held it out, so this is NOT an "
+                     "out-of-sample prediction.")
+        rec = recorded_metadata(match_id)
+        held_out = ens.members[(fold, 0)]
+        got = predict_proba(held_out, ens.member_inputs(fold, tokens[0, 0][None, :], rec))[0]
         saved = pd.read_csv(ROOT / "runs" / "p3_fusion" / "attention" / "predictions.csv")
-        row = saved[(saved.seed == 0) & (saved.image_id == image_id)]
-        if not row.empty:
-            got = r["member_probabilities"][f"fold{fold}_seed0"]
-            check = float(np.abs(got - row[[f"p_{c}" for c in CLASSES]].to_numpy()[0]).max())
-            notes.append(f"Consistency check: the out-of-fold seed-0 member reproduces its saved P3 probabilities "
-                         f"(maximum difference {check:.2e}; exact only if the metadata entered match the record).")
+        want = saved[(saved.seed == 0) & (saved.image_id == match_id)][[f"p_{c}" for c in CLASSES]].to_numpy()[0]
+        check = float(np.abs(got - want).max())
+        status = "PASS" if check <= PROBA_TOL else "FAIL"
+        notes.append(f"Consistency check {status}: with the recorded metadata, the held-out seed-0 member reproduces its "
+                     f"saved P3 probabilities to {check:.1e} (tolerance {PROBA_TOL:g}).")
+        used = (meta["age"].iloc[0], meta["sex"].iloc[0], meta["localization"].iloc[0])
+        recorded = (rec["age"].iloc[0], rec["sex"].iloc[0], rec["localization"].iloc[0])
+        same = all((pd.isna(u) and pd.isna(v)) or u == v for u, v in zip(used, recorded))
+        if not same:
+            notes.append(f"The metadata used {used} differ from the record {recorded}; the report uses the metadata used.")
+    else:
+        notes.append("This image does not match any cached development image. If it is a HAM10000 test image, note that the "
+                     "test set was used once (P5) and this output is not an evaluation.")
     a.out.mkdir(parents=True)
     rgb = (np.clip(px.permute(1, 2, 0).numpy() * np.array([0.229, 0.224, 0.225]) + np.array([0.485, 0.456, 0.406]), 0, 1) * 255).astype(np.uint8)
     phi = {k: float(v) for k, v in r["shapley_predicted_class"].items()}
+    occ_max = float(r["occlusion_map"].max())
+    if occ_max < 0.01:
+        notes.append(f"The occlusion map is nearly flat (largest single-block drop {occ_max:.4f}); its colours are not meaningful.")
+    if abs(r["eigencam_sign_r"]) < 0.3:
+        notes.append(f"EigenCAM's orientation is weakly determined for this image (|r| = {abs(r['eigencam_sign_r']):.2f}); "
+                     "its hot and cold regions could be swapped.")
+    labels = {"image": "image"}
+    for player, value, key in (("age", meta["age"].iloc[0], "age"), ("sex", meta["sex"].iloc[0], "sex"),
+                               ("site", meta["localization"].iloc[0], "site")):
+        if value is None or (isinstance(value, float) and np.isnan(value)):
+            labels[player] = (f"{player} (not provided: training median used)" if player == "age" else
+                              f"{player} (not provided: encoded by a 'missing' input this model never saw in training)")
+        else:
+            labels[player] = player
+    if "unseen" in " ".join(notes):
+        labels["site"] = "site (not a training category: encoded by an 'unseen' input never seen in training)"
     figure(rgb, r["eigencam"], r["occlusion_map"], phi, f"{image_id}: predicted {target} ({r['probabilities'][r['predicted_index']]:.2f})",
            target).save(a.out / "figure.png")
     order = np.argsort(-r["probabilities"])
@@ -121,7 +176,8 @@ def main(argv=None) -> None:
               "prediction": target, "probabilities": {CLASSES[i]: float(r["probabilities"][i]) for i in order},
               "member_sd": {CLASSES[i]: float(r["member_sd"][i]) for i in order},
               "shapley_predicted_class": phi, "shapley_baseline_predicted_class": float(r["shapley_baseline"][r["predicted_index"]]),
-              "shapley_efficiency_gap": r["efficiency_gap"], "notes": notes, "caveats": CAVEATS,
+              "shapley_efficiency_gap": r["efficiency_gap"], "occlusion_max_drop": occ_max,
+              "eigencam_sign_r": float(r["eigencam_sign_r"]), "notes": notes, "caveats": CAVEATS,
               "development_consistency_check_max_abs_diff": check, "ensemble_manifest_commit": ens.manifest["environment"]["git_commit"]}
     (a.out / "report.json").write_text(json.dumps(report, indent=2, default=float), encoding="utf-8")
     lines = [f"# Diagnosis report (research prototype): {image_id}", "",
@@ -133,7 +189,8 @@ def main(argv=None) -> None:
     lines += ["", f"**Metadata used:** age {shown['age']}, sex {shown['sex']}, site {shown['site']}.", "",
               f"**What moved p({target})** (exact grouped Shapley values; they sum to the probability minus the "
               f"background average {report['shapley_baseline_predicted_class']:.3f}):", ""]
-    lines += [f"- {k}: {v:+.3f}" for k, v in phi.items()]
+    lines += [f"- {labels[k]}: {v:+.3f}" for k, v in phi.items()]
+    lines += ["", f"Largest single-block occlusion drop: {occ_max:.4f}. EigenCAM sign strength |r|: {abs(r['eigencam_sign_r']):.2f}."]
     lines += ["", "![explanations](figure.png)", "",
               "The figure shows the 224 x 224 crop the model sees, EigenCAM (class-agnostic) and the occlusion map "
               f"(blocks whose greying-out lowers p({target}) most are hottest).", ""]

@@ -65,6 +65,18 @@ class TestExplainCase(unittest.TestCase):
             p_occ = ens.predict_proba(occl, pd.concat([meta] * 64, ignore_index=True))[:, t]
             np.testing.assert_allclose(r["occlusion_map"].ravel(), r["probabilities"][t] - p_occ, atol=1e-12)
             self.assertEqual(r["eigencam"].shape, (16, 16))
+            # each member is explained against ITS OWN fold's background (the two folds' backgrounds differ)
+            from src.explain.xai import coalition_value, exact_group_shapley
+            expected = []
+            for (k, _), m in ens.members.items():
+                xi, xc = ens.member_inputs(k, cls[None], meta)
+                head = lambda img, clin, mm=m: predict_proba(mm, (img.astype(np.float32), clin.astype(np.float32)))
+                v = coalition_value(head, xi, xc, ens.backgrounds[k]["x_img"], ens.backgrounds[k]["x_clin"], groups_for(ens.clin_names))
+                expected.append(exact_group_shapley(v, 4)[:, 0, :])
+            np.testing.assert_allclose(r["shapley_all_classes"], np.mean(expected, axis=0), atol=1e-12)
+            self.assertFalse(np.allclose(ens.backgrounds[0]["x_img"], ens.backgrounds[1]["x_img"]))
+            with self.assertRaises(ValueError):
+                prepare_metadata(40, "M", "back")
             self.assertEqual(sorted(c for g in groups_for(ens.clin_names) for c in g), list(range(len(ens.clin_names))))
 
 

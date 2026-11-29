@@ -26,6 +26,8 @@ def prepare_metadata(age, sex, site, keep_unknown: bool = False) -> tuple[pd.Dat
     """One-row raw metadata frame. By default "unknown" sex/site is recoded as missing (P4/P5 finding)."""
     notes = []
     sex = None if sex in (None, "") else str(sex).strip().lower()
+    if sex not in (None, "male", "female", UNKNOWN):
+        raise ValueError(f'sex must be male, female, unknown or empty (missing), not "{sex}"')
     site = None if site in (None, "") else str(site).strip().lower()
     if not keep_unknown:
         if sex == UNKNOWN:
@@ -78,5 +80,5 @@ def explain_case(ens, cls_full: np.ndarray, cls_occluded: np.ndarray, patch_toke
         "shapley_baseline": baseline,
         "efficiency_gap": float(np.abs(phi.sum(0) - (proba - baseline)).max()),
         "occlusion_map": occlusion_map(proba[target], p_occ),
-        "eigencam": eigencam(patch_tokens),
+        **dict(zip(("eigencam", "eigencam_sign_r"), eigencam(patch_tokens, return_r=True))),
     }

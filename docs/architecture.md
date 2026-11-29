@@ -188,12 +188,12 @@ All explanations are on development data and out-of-fold, for the proposed atten
   - The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite, so earlier results stay as they were.
   - The fold file is write-once: `scripts/make_cv_folds.py` either confirms that the file is identical or refuses to write.
   - The CNN feature extractor refuses to overwrite.
-- **No code guard (git and provenance.md hashes only).** These must not be regenerated:
-  - The split files: `create_dataset_splits.py` would overwrite them, and the scikit-learn version that produced the split is unknown.
-  - The DINOv2 embeddings: the DINOv2 extractor has no guard and loads an unpinned model revision.
-  - The clinical features: `prepare_clinical_features.py` has no guard.
-  - The v1 baseline in `artifacts/image_baseline/`, which `train_image_baseline.py` would overwrite.
-  - The summaries in `reports/`, which `verify_ham10000.py` and `analyze_clinical_metadata.py` would overwrite.
+  - **Writers of the original data artifacts** have had guards since 2026-11-29, added after an accidental regeneration that was recovered from git (provenance.md):
+    - `create_dataset_splits.py`, `verify_ham10000.py`, `analyze_clinical_metadata.py`, `prepare_clinical_features.py` and `train_image_baseline.py` refuse to overwrite unless `--force` is passed;
+    - the DINOv2 extractor refuses completed partitions and pins the cached revision;
+    - `prepare_images.py` replaces committed manifests only with byte-identical ones.
+
+    The split must still never be regenerated: with today's scikit-learn the split script produces a different split.
 - **Process.**
   - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
   - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.

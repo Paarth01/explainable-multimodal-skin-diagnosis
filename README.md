@@ -92,13 +92,14 @@ docs/                          results, architecture, protocols, provenance, syn
 
 The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py`, `inspect_duplicates.py` (prints only) and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative.
 
-**Scripts that overwrite committed files without a guard.** These must not be re-run except as described under Data:
-- `create_dataset_splits.py`
-- `verify_ham10000.py` and `analyze_clinical_metadata.py` (they rewrite `reports/`)
-- `scripts/prepare_clinical_features.py`
-- `scripts/extract_dinov2_features.py`
-- `scripts/train_image_baseline.py` (the historical v1 artifacts)
-- `scripts/prepare_images.py`, which rewrites the image manifests
+**Scripts that write committed files are guarded** (since 2026-11-29, after an accidental regeneration recorded in docs/provenance.md). They should still not be re-run except as described under Data.
+- **Refuse to overwrite unless `--force` is passed:**
+  - `create_dataset_splits.py` (the split);
+  - `verify_ham10000.py` and `analyze_clinical_metadata.py` (`reports/`);
+  - `scripts/prepare_clinical_features.py`;
+  - `scripts/train_image_baseline.py` (the historical v1 artifacts).
+- **`scripts/extract_dinov2_features.py`** refuses any partition that is already complete, and pins the cached model revision.
+- **`scripts/prepare_images.py`** replaces committed manifests only if the new ones are byte-identical; otherwise it refuses.
 
 ## Setup (Windows 11, CPU only)
 
@@ -121,7 +122,7 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 
 **Pretrained weights** are needed only for P6 and for feature re-extraction.
 - `run_xai.py` and `extract_cnn_features.py` load them with `local_files_only=True` at the revisions recorded in [docs/provenance.md](docs/provenance.md): `facebook/dinov2-base`, `microsoft/resnet-50` and `google/efficientnet-b0`. Download those exact revisions first, for example with `huggingface_hub.snapshot_download(repo_id, revision=...)`.
-- `extract_dinov2_features.py` does not pin a revision.
+- `extract_dinov2_features.py` pins the same revision but does not set `local_files_only`, so it can download that revision.
 
 ## Data
 

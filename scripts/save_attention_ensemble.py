@@ -76,9 +76,12 @@ def main(out: Path = OUT) -> None:
             "dinov2": {"repo": "facebook/dinov2-base", "revision": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
                        "representation": "last_hidden_state[:, 0] of 224x224 centre crop (shortest edge 256)"},
             "caveat": "Members were trained on development data: predictions for development images are not out-of-sample."}
-    save_ensemble(out, config, fold_info, members, backgrounds, info)
+    staging = out.with_name(out.name + ".unverified")  # renamed to `out` only after the round trip passes
+    if staging.exists():
+        sys.exit(f"{staging} exists (an earlier unverified save); inspect or move it aside first.")
+    save_ensemble(staging, config, fold_info, members, backgrounds, info)
     # Round trip: the loaded ensemble reproduces every member's out-of-fold probabilities exactly.
-    ens = Ensemble(out)
+    ens = Ensemble(staging)
     for k in fold_info:
         fd = prepare_fold(dev, folds, k)
         idx = np.flatnonzero(folds == k)
@@ -87,7 +90,8 @@ def main(out: Path = OUT) -> None:
             got = predict_proba(ens.members[(k, seed)], ens.member_inputs(k, dev.x_img[idx], raw_meta))
             want = saved[(saved.seed == seed) & (saved.fold == k)][P_COLS].to_numpy()
             if float(np.abs(got - want).max()) != 0.0:
-                sys.exit(f"round trip failed for fold {k} seed {seed}")
+                sys.exit(f"round trip failed for fold {k} seed {seed}; the unverified copy is left at {staging}")
+    staging.rename(out)
     print("Saved and verified:", out)
 
 

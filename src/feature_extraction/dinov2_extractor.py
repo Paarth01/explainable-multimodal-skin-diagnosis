@@ -55,6 +55,7 @@ def extract_partition(
     batch_size: int = 2,
     model_id: str = DEFAULT_MODEL_ID,
     num_threads: int | None = None,
+    model_revision: str | None = None,
 ) -> dict:
     """Extract CLS embeddings, checkpointing after each batch for safe resumption."""
     if batch_size < 1:
@@ -93,7 +94,8 @@ def extract_partition(
     start = 0
     if progress_path.exists() and embedding_path.exists():
         progress = json.loads(progress_path.read_text(encoding="utf-8"))
-        if progress.get("model_id") != model_id or progress.get("image_ids") != ids:
+        if (progress.get("model_id") != model_id or progress.get("image_ids") != ids
+                or progress.get("model_revision", model_revision) != model_revision):
             raise ValueError(
                 f"{partition}: existing checkpoint does not match model or image order. "
                 "Move the old checkpoint files before restarting."
@@ -112,6 +114,7 @@ def extract_partition(
         )
         _atomic_json(progress_path, {
             "model_id": model_id,
+            "model_revision": model_revision,
             "hidden_size": hidden_size,
             "image_ids": ids,
             "completed_rows": 0,
@@ -149,6 +152,7 @@ def extract_partition(
 
         _atomic_json(progress_path, {
             "model_id": model_id,
+            "model_revision": model_revision,
             "hidden_size": hidden_size,
             "image_ids": ids,
             "completed_rows": batch_end,
@@ -170,6 +174,7 @@ def extract_partition(
     metadata = {
         "partition": partition,
         "model_id": model_id,
+        "model_revision": model_revision,
         "embedding_file": embedding_path.name,
         "index_file": ids_path.name,
         "rows": total,

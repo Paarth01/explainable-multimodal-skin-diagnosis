@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import filecmp
 import json
-from pathlib import Path
+import shutil
 import sys
+import tempfile
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -34,6 +37,9 @@ def main():
     }
     validate_split_frames(frames)
 
+    # Guard (2026-11-29): build the manifests in a temporary folder first. Committed manifests are replaced only
+    # if the new ones are byte-identical (the documented "re-download, verify, git diff is empty" flow); otherwise refuse.
+    final_dir, output_dir = output_dir, Path(tempfile.mkdtemp(prefix="image_manifests_"))
     results = []
     for partition, frame in frames.items():
         output_csv = output_dir / f"image_manifest_{partition}.csv"
@@ -44,6 +50,7 @@ def main():
             output_csv=output_csv,
             verify_sha256=not args.skip_sha256,
         )
+        result["output"] = str(final_dir / f"image_manifest_{partition}.csv")  # record the final path, not the temporary one
         results.append(result)
         print(f"{partition}: {result['rows']} images validated -> {output_csv}")
 
@@ -57,7 +64,19 @@ def main():
     (output_dir / "image_validation_manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
-    print("\nImage validation completed successfully.")
+    new_files = sorted(p.name for p in output_dir.iterdir())
+    existing = [n for n in new_files if (final_dir / n).exists()]
+    differ = [n for n in existing if not filecmp.cmp(output_dir / n, final_dir / n, shallow=False)]
+    if differ:
+        sys.exit(f"New manifests differ from the committed ones in {final_dir}: {differ}. Nothing was replaced; "
+                 f"the new manifests are in {output_dir} for inspection.")
+    final_dir.mkdir(parents=True, exist_ok=True)
+    for n in new_files:
+        if n not in existing:
+            shutil.copy2(output_dir / n, final_dir / n)
+    shutil.rmtree(output_dir)
+    print(f"\nImage validation completed successfully ({len(existing)} manifests identical to the committed ones, "
+          f"{len(new_files) - len(existing)} written).")
 
 
 if __name__ == "__main__":

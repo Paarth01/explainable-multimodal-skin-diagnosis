@@ -1,5 +1,5 @@
 > **HISTORICAL — superseded by README.md.** This page describes the v1 image-only baseline as first built.
-> - Do not run its training command. `scripts/train_image_baseline.py` overwrites the committed v1 artifacts in `artifacts/image_baseline/`.
+> - Do not run its training command. `scripts/train_image_baseline.py` would overwrite the committed v1 artifacts in `artifacts/image_baseline/`; it now refuses unless `--force` is passed.
 > - To reproduce those artifacts exactly, use `python scripts/run_baselines.py --check-v1`.
 > - Install from `requirements.lock`.
 

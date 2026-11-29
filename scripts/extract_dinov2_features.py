@@ -27,11 +27,13 @@ def main():
                         choices=["train", "validation", "test"],
                         default=["train", "validation", "test"])
     parser.add_argument("--revision", default=DEFAULT_REVISION, help="pinned model revision (provenance.md)")
-    parser.add_argument("--force", action="store_true", help="allow overwriting existing embeddings")
     args = parser.parse_args()
-    existing = [p for p in (Path(args.output_dir) / f"dinov2_{s}_embeddings.npy" for s in args.partitions) if p.exists()]
-    if existing and not args.force:  # guard added 2026-11-29: the cached embeddings must not be regenerated
-        raise SystemExit(f"{[str(p) for p in existing]} exist; refusing to overwrite (pass --force only to rebuild deliberately).")
+    # Guard (2026-11-29): a partition is complete once its manifest exists; complete embeddings are never overwritten.
+    # Interrupted runs (embeddings + progress, no manifest) still resume. To rebuild, move the dinov2_<p>_* files aside.
+    done = [p for p in (Path(args.output_dir) / f"dinov2_{s}_manifest.json" for s in args.partitions) if p.exists()]
+    if done:
+        raise SystemExit(f"{[str(p) for p in done]} exist (complete extractions); refusing to overwrite. "
+                         "Move the dinov2_<partition>_* files aside to rebuild.")
 
     print(f"Loading {args.model_id} on CPU...")
     processor, model = load_dinov2(args.model_id, device="cpu", revision=args.revision)
@@ -49,6 +51,7 @@ def main():
             partition=partition,
             processor=processor,
             model=model,
+            model_revision=args.revision,
             batch_size=args.batch_size,
             model_id=args.model_id,
             num_threads=args.num_threads,

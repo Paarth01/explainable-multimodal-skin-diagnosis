@@ -65,7 +65,9 @@ def plain(o):
     if isinstance(o, np.ndarray):
         return plain(o.tolist())
     if isinstance(o, np.generic):
-        return o.item()
+        o = o.item()
+    if isinstance(o, float) and not np.isfinite(o):
+        return None
     return o
 
 
@@ -95,7 +97,8 @@ def heatmap(cm, title):
     cm = np.asarray(cm, dtype=float)
     norm = cm / cm.sum(1, keepdims=True)
     cell, left, top = 46, 70, 46
-    im = Image.new("RGB", (left + 7 * cell + 10, top + 7 * cell + 40), "white")
+    width = max(left + 7 * cell + 10, int(FONT.getlength(title)) + 16)
+    im = Image.new("RGB", (width, top + 7 * cell + 40), "white")
     d = ImageDraw.Draw(im)
     d.text((6, 6), title, fill="black", font=FONT)
     d.text((left, top + 7 * cell + 22), "predicted class (rows: true class; values: row share)", fill="black", font=SMALL)
@@ -134,7 +137,9 @@ def line_chart(series, title, ylabel, x_label, xs=None, ylim=None, hline=None):
     palette = [(31, 119, 180), (214, 39, 40), (44, 160, 44), (148, 103, 189), (255, 127, 14), (140, 86, 75), (23, 190, 207)]
     if hline:
         d.line([l, py(hline[1]), w - 170, py(hline[1])], fill=(120, 120, 120), width=1)
-        d.text((w - 165, py(hline[1]) - 6), hline[0], fill=(90, 90, 90), font=SMALL)
+        ly = t + 16 * len(series) + 20
+        d.line([w - 165, ly + 7, w - 150, ly + 7], fill=(120, 120, 120), width=2)
+        d.text((w - 146, ly), hline[0], fill=(90, 90, 90), font=SMALL)
     for c, (name, s) in enumerate(series.items()):
         pts = [(px(i), py(v)) for i, v in enumerate(s) if v is not None]
         col = palette[c % len(palette)]
@@ -157,6 +162,11 @@ def bar_chart(groups, players, title, w=700, h=360):
     bw = gw / (len(players) + 1)
     palette = [(31, 119, 180), (214, 39, 40), (44, 160, 44), (148, 103, 189)]
     d.line([l, t, l, h - b, w - 10, h - b], fill="black")
+    for q in range(5):
+        v = vmax * q / 4
+        yq = h - b - (h - t - b) * q / 4
+        d.line([l - 4, yq, l, yq], fill="black")
+        d.text((4, yq - 6), f"{v:.2f}", fill="black", font=SMALL)
     for gi, (g, vals) in enumerate(groups.items()):
         for pi, p in enumerate(players):
             x0 = l + gi * gw + pi * bw + 4
@@ -266,7 +276,7 @@ def main(out: Path = OUT) -> None:
         vals = {}
         for (seed, fold), d in preds[a].groupby(["seed", "fold"]):
             y = (d["y_true"] == "mel").to_numpy().astype(int)
-            fpr, tpr, _ = roc_curve(y, d["p_mel"].to_numpy())
+            fpr, tpr, _ = roc_curve(y, d["p_mel"].to_numpy(), drop_intermediate=False)
             vals[(seed, fold)] = {f"mel_sensitivity_at_specificity_{int(sp * 100)}": float(tpr[(1 - fpr) >= sp].max())
                                   for sp in (0.80, 0.90)}
         pseudo[a] = pseudo_results(a, res[a], vals)
@@ -320,7 +330,7 @@ def main(out: Path = OUT) -> None:
         canvas.paste(bars, (base.width + 10, 0))
         d = ImageDraw.Draw(canvas)
         d.text((6, max(base.height, bars.height) + 6),
-               f"age {m['age']}, sex {m['sex']}, site {m['localization']} | top-3: " + ", ".join(f"{c} {v:.2f}" for c, v in top3),
+               f"age {'missing' if pd.isna(m['age']) else int(m['age'])}, sex {m['sex']}, site {m['localization']} | top-3: " + ", ".join(f"{c} {v:.2f}" for c, v in top3),
                fill="black", font=SMALL)
         d.text((6, max(base.height, bars.height) + 26),
                "Occlusion and Shapley values explain the seed-0 out-of-fold member; EigenCAM is class-agnostic. "
@@ -350,7 +360,9 @@ def main(out: Path = OUT) -> None:
     line_chart(curves, "Inner-fold macro-F1 by epoch (mean over runs still training; shown while >= 5 runs remain)",
                "macro-F1", "epoch").save(figs / "learning_curves_select_macro_f1.png")
     p6 = json.loads((RUNS / "p6_xai" / "results.json").read_text())["shapley"]["per_seed"]["0"]["share_by_true_class"]
-    bar_chart(p6, ["image", "age", "sex", "site"], "Share of total |Shapley| by true class (P6, seed 0, development data)").save(
+    bar_chart(p6, ["image", "age", "sex", "site"],
+              "Share of total |Shapley| for the predicted-class probability, by true class (P6 seed-0 members, background A)",
+              w=760).save(
         figs / "shapley_share_by_class.png")
     p4arms = ("concat", "attention", "attention_maskaug", "attention_relmask", "gated_relmask")
     img_clean = res["dinov2/fusion_image"]["summary"]["balanced_accuracy"]["mean"]
