@@ -113,9 +113,15 @@ def main(argv=None) -> None:
         meta, notes = prepare_metadata(a.age, a.sex, a.site, a.keep_unknown)
     except ValueError as e:
         sys.exit(str(e))
-    known_sites = {c.replace("_", " ") for c in ens.clinical[0].localization_categories_ if not c.startswith("__")}
-    if meta["localization"].iloc[0] is not None and meta["localization"].iloc[0] not in known_sites:
-        notes.append(f'site "{meta["localization"].iloc[0]}" was not seen in training: it is encoded as unseen (flag 0)')
+    known_sites = {c for c in ens.clinical[0].localization_categories_ if not c.startswith("__")}
+    site_used = meta["localization"].iloc[0]
+    unseen_site = site_used is not None and site_used != "unknown" and site_used not in known_sites
+    if unseen_site:
+        notes.append(f'site "{site_used}" was not seen in training: it is encoded as unseen (flag 0)')
+    for field, value in (("sex", meta["sex"].iloc[0]), ("site", site_used)):
+        if value == "unknown":
+            notes.append(f'{field} "unknown" was kept (--keep-unknown): it uses the trained "unknown" input, which pushes '
+                         "the model towards nv (results.md P4-P6).")
     proc, dino = load_dinov2()
     img = Image.open(a.image).convert("RGB")
     px = proc(images=[img], return_tensors="pt")["pixel_values"][0]
@@ -145,7 +151,10 @@ def main(argv=None) -> None:
         recorded = (rec["age"].iloc[0], rec["sex"].iloc[0], rec["localization"].iloc[0])
         same = all((pd.isna(u) and pd.isna(v)) or u == v for u, v in zip(used, recorded))
         if not same:
-            notes.append(f"The metadata used {used} differ from the record {recorded}; the report uses the metadata used.")
+            fmt = lambda v: "missing" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v)
+            notes.append(f"The metadata used (age {fmt(used[0])}, sex {fmt(used[1])}, site {fmt(used[2])}) differ from the "
+                         f"record (age {fmt(recorded[0])}, sex {fmt(recorded[1])}, site {fmt(recorded[2])}); "
+                         "the report uses the metadata used.")
     else:
         notes.append("This image does not match any cached development image. If it is a HAM10000 test image, note that the "
                      "test set was used once (P5) and this output is not an evaluation.")
@@ -166,7 +175,7 @@ def main(argv=None) -> None:
                               f"{player} (not provided: encoded by a 'missing' input this model never saw in training)")
         else:
             labels[player] = player
-    if "unseen" in " ".join(notes):
+    if unseen_site:
         labels["site"] = "site (not a training category: encoded by an 'unseen' input never seen in training)"
     figure(rgb, r["eigencam"], r["occlusion_map"], phi, f"{image_id}: predicted {target} ({r['probabilities'][r['predicted_index']]:.2f})",
            target).save(a.out / "figure.png")
