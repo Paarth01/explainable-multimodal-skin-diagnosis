@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import replace
+from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,7 @@ def prediction_changes(variant: pd.DataFrame, original: pd.DataFrame, age_zero_i
         dv, do = pv[mask].argmax(1), po[mask].argmax(1)
         out[name] = {"n_predictions": int(mask.sum()),
                      "n_argmax_changed": int((dv != do).sum()),
+                     "fraction_argmax_changed": float((dv != do).mean()),
                      "mean_abs_change_true_class_probability": float(np.abs(pv[rows[mask], y[mask]] - po[rows[mask], y[mask]]).mean()),
                      "max_abs_change_any_probability": float(np.abs(pv[mask] - po[mask]).max()),
                      "accuracy_original": float((do == y[mask]).mean()),
@@ -74,10 +76,47 @@ def prediction_changes(variant: pd.DataFrame, original: pd.DataFrame, age_zero_i
     return out
 
 
+def seed_reference(result: dict, predictions: pd.DataFrame, age_zero_ids: set) -> dict:
+    """Retraining-noise yardstick from an existing run only (no training).
+
+    Every row's age_scaled changes in the variant, so variant members follow different training paths;
+    their differences from the original are read against how much a reseed alone moves the same arm.
+    approx_null_sd_of_mean_difference = within-fold seed SD * sqrt(2/15): the SD of a 5-fold mean of
+    (3-seed mean - 3-seed mean) if the variant behaved like an independent reseed.
+    """
+    runs = {(r["seed"], r["fold"]): r["metrics"] for r in result["runs"]}
+    seeds, folds = sorted({s for s, _ in runs}), sorted({f for _, f in runs})
+    metrics = {}
+    for m in PRIMARY_METRICS + DESCRIPTIVE_METRICS:
+        sd = float(np.mean([np.std([runs[(s, f)][m] for s in seeds], ddof=1) for f in folds]))
+        metrics[m] = {"within_fold_seed_sd": sd,
+                      "approx_null_sd_of_mean_difference": sd * float(np.sqrt(2 / (len(seeds) * len(folds)))),
+                      "seed_pair_5fold_mean_difference": {f"seed{a}-seed{b}": float(np.mean([runs[(a, f)][m] - runs[(b, f)][m]
+                                                                                             for f in folds]))
+                                                          for a, b in combinations(seeds, 2)}}
+    changes = {f"seed{a}_vs_seed{b}": prediction_changes(predictions[predictions.seed == a].assign(seed=0),
+                                                         predictions[predictions.seed == b].assign(seed=0), age_zero_ids)
+               for a, b in combinations(seeds, 2)}
+    return {"metrics": metrics, "prediction_changes_between_seeds": changes}
+
+
+def primary_rows(report: dict) -> dict:
+    """{'a - b': {metric: {mean_difference, ci95_low, ci95_high, p_holm}}} for the primary family."""
+    out = {}
+    for r in report["comparisons"]:
+        if r["family"] == "primary":
+            out.setdefault(f"{r['a']} - {r['b']}", {})[r["metric"]] = {
+                k: r[k] for k in ("mean_difference", "ci95_low", "ci95_high", "p_value", "p_holm")}
+    return out
+
+
 def main(out: Path = OUT) -> None:
     if out.exists():
         sys.exit(f"{out} exists; refusing to overwrite.")
     p3 = {a: json.loads((P3 / a / "results.json").read_text()) for a in ARMS + ("fusion_image",)}
+    p3_report = json.loads((P3 / "comparisons.json").read_text())
+    if comparisons(p3)["decisions"] != p3_report["decisions"]:  # the current code must reproduce the P3 H1 decisions
+        sys.exit("comparisons() on the P3 arms does not reproduce the P3 decisions")
     torch.set_num_threads(int(p3["attention"]["environment"]["torch_threads"]))  # bit-exact retraining needs P3's count
     dev = load_dev()
     folds = load_folds(dev)
@@ -132,14 +171,28 @@ def main(out: Path = OUT) -> None:
     res["fusion_image"] = p3["fusion_image"]
     report = comparisons(res)
     (out / "comparisons.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    p3_decisions = json.loads((P3 / "comparisons.json").read_text())["decisions"]
-    decisions = {k: {"p3_age_as_recorded": p3_decisions[k], "p7_age_zero_missing": v, "changed": v != p3_decisions[k]}
+    p3_decisions = p3_report["decisions"]
+    if report["skipped"] or not report["primary_family_complete"] or set(report["decisions"]) != set(p3_decisions):
+        sys.exit("primary family incomplete; see comparisons.json")
+    p3_rows, p7_rows = primary_rows(p3_report), primary_rows(report)
+    decisions = {k: {"p3_age_as_recorded": p3_decisions[k], "p7_age_zero_missing": v, "changed": v != p3_decisions[k],
+                     "p3_estimates": p3_rows[k], "p7_estimates": p7_rows[k]}
                  for k, v in report["decisions"].items()}
 
     # ------------------------------------------------------------------ 4. descriptive: variant - original
-    deltas = {a: {m: compare(res[a], p3[a], m) for m in PRIMARY_METRICS + DESCRIPTIVE_METRICS} for a in ARMS}
-    changes = {a: prediction_changes(pd.read_csv(out / a / "predictions.csv"), pd.read_csv(P3 / a / "predictions.csv"),
-                                     age_zero_ids) for a in ARMS}
+    deltas = {}
+    for a in ARMS:
+        deltas[a] = {}
+        for m in PRIMARY_METRICS + DESCRIPTIVE_METRICS:
+            r = compare(res[a], p3[a], m)
+            r["a"], r["b"] = f"{a} (P7, age 0 missing)", f"{a} (P3, age as recorded)"
+            deltas[a][m] = r
+    p3_pred = {a: pd.read_csv(P3 / a / "predictions.csv") for a in ARMS}
+    changes = {a: prediction_changes(pd.read_csv(out / a / "predictions.csv"), p3_pred[a], age_zero_ids) for a in ARMS}
+    reference = {a: seed_reference(p3[a], p3_pred[a], age_zero_ids) for a in ARMS}
+    within_noise = {a: {m: bool(abs(deltas[a][m]["mean_difference"])
+                                < 2 * reference[a]["metrics"][m]["approx_null_sd_of_mean_difference"])
+                        for m in PRIMARY_METRICS + DESCRIPTIVE_METRICS} for a in ARMS}
     sensitivity = {
         "environment": environment(),
         "age_zero_images": {"n": N_AGE_ZERO, "by_class": {CLASSES[i]: int(((dev.y == i) & zero).sum())
@@ -147,8 +200,12 @@ def main(out: Path = OUT) -> None:
                             "n_lesions": len(set(np.asarray(dev.lesion_id)[zero]))},
         "encoding_per_fold": encoding,
         "h1_decisions": decisions,
+        "robust_decision_labels": not any(d["changed"] for d in decisions.values()),
         "variant_minus_original": deltas,
+        "within_retraining_noise": {"rule": "|mean variant - original| < 2 x approx_null_sd_of_mean_difference",
+                                    "by_arm": within_noise},
         "prediction_changes": changes,
+        "retraining_noise_reference": reference,
     }
     (out / "sensitivity.json").write_text(json.dumps(sensitivity, indent=2), encoding="utf-8")
     print("\nH1 decisions:", json.dumps(decisions, indent=2))

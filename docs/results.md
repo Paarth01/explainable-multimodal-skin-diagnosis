@@ -1182,3 +1182,54 @@ They use the P3 decision rule: Holm within each metric, intersection–union on 
 **Outputs.** `runs/p7_age0/`: integrity_gate.json, `<arm>/results.json` and `predictions.csv`, comparisons.json, sensitivity.json. The runner refuses to overwrite.
 
 **Disclosure.** No smoke run with real values was made before this plan was written. Only the data description above (counts by class, lesion and fold) was seen.
+
+### P7 pre-registration amendment (before the run)
+
+These changes come from an adversarial review of the P7 code and plan: 2 lenses, each checked by a skeptic. No correctness defect was found. The review verified that:
+- the recode changes only `age`, in every partition, before the encoder is fitted;
+- exactly the 35 age-0 rows flip `age_reliable`;
+- rebuilt original members reproduce P3 bit for bit at 4 threads;
+- fusion_image ignores metadata, so its predictions are bit-identical even with random `x_clin`;
+- `comparisons()` on the P3 arms reproduces the P3 primary decisions and estimates exactly;
+- nothing reads test data.
+
+The arms, the variant and the primary comparisons are **not** changed. The changes are:
+
+1. **Every row's input changes, not only 35.** Excluding the zeros changes the age mean and SD used for standardisation. So every `age_scaled` value shifts: by 0.016–0.021 SD on average, and by at most about 0.07 SD. The 35 age-0 rows move from about −3.06 to the median fill (about −0.12). Training is very sensitive to any input change: multiplying `age_scaled` by 1.000001 changed about 180 of 1,602 predicted classes for one concat or attention member. So variant − original mixes the effect of the age-0 coding with retraining noise. The plan's reasoning that "only 35 of 8,005 images change" was incomplete.
+2. **Retraining-noise yardstick** (computed from P3 alone, no training; stored in `sensitivity.json`).
+   - For each arm and metric, `approx_null_sd_of_mean_difference` = within-fold seed SD × √(2/15). This is the SD of the 5-fold mean of variant − original if the variant behaved like an independent reseed. It is an approximation that ignores correlation between folds.
+   - **Rule (descriptive).** A difference is "within retraining noise" if |mean Δ| < 2 × that SD. Otherwise it is "beyond retraining noise".
+   - **Values, balanced accuracy / macro-F1 / macro AUROC:**
+     - fusion_clinical: 0.0134 / 0.0051 / 0.0054;
+     - concat: 0.0039 / 0.0066 / 0.0009;
+     - attention: 0.0060 / 0.0049 / 0.0025.
+   - **Prediction-change reference.** Between pairs of P3 seeds, the predicted class changes for:
+     - fusion_clinical: 15–32% of the other images and 4–7 of the 35 age-0 images;
+     - concat: 12–13% and 1–3;
+     - attention: 14–15% and 2.
+
+     The variant's prediction changes are read against these.
+   - **This replaces the expectation "|Δ| < 0.01".** The new expectation: the arm-level differences are within retraining noise, and prediction changes are no larger than between seeds.
+3. **Scope of "robust".**
+   - **Labels only.** "Robust to the age-0 coding" refers only to the three decision labels. All three are "inconclusive" in P3, and with df = 4 and Holm correction that label is hard to leave, so an unchanged label is weak evidence.
+   - **Estimates side by side.** `h1_decisions` now holds the P3 and P7 estimates side by side (mean difference, CI, p, Holm p) for both primary metrics.
+   - **Reading the P7 estimates.** P3 remains the primary result. A changed decision would be reported as fragility of that comparison, not as a replacement. A shift in a CI or in fold signs within the noise band (for example, concat − fusion_image's lower CI bound of +0.001 in P3) is not evidence about the age-0 coding.
+   - **Narrowed question.** The plan's question "whether any H1 conclusion depends on this coding" is narrowed to "whether any of the three pre-registered H1 decisions changes".
+4. **Guards and labels.**
+   - The runner checks, before training, that the current code reproduces the P3 decisions.
+   - It stops if the P7 primary family is incomplete (any comparison skipped, or not exactly the three decisions).
+   - It records `robust_decision_labels`.
+   - The variant − original rows are labelled with their direction.
+5. **The age-0 images.**
+   - **Source.** All 35 come from one acquisition source (`vidir_modern`). So do 41 of the 44 development rows whose age is already missing, with a similar nv/bkl-dominated class mix.
+   - **Under the variant**, the age-0 rows join that missing-age group (44 → 79 rows). In the original coding they were isolated as an extreme value.
+   - **Caveat.** Both codings make these rows identifiable. So a change in accuracy on the 35 images shows which association the model uses, not which coding is correct.
+
+**Disclosure.** To test finding 1, the reviewers trained models on the **original** coding with small perturbations. No model was trained on the variant (age 0 as missing) by anyone before this amendment. They saw:
+- **Single members** (seed 0, fold 0). `age_scaled` × (1 + 10⁻⁶) changed 178–202 of 1,602 predicted classes. Concat on 1 thread changed 130.
+- **A full "null" run**: original coding with `age_scaled` × 1.01, 3 arms × 5 folds × 3 seeds, compared with P3.
+  - fusion_clinical balanced accuracy +0.013 [−0.011, +0.037].
+  - concat − fusion_image balanced accuracy +0.016 [−0.018, +0.049] (p = 0.265), against +0.021 [+0.001, +0.041] in P3.
+  - All three H1 decisions stayed "inconclusive".
+
+These null results motivated items 1–3. They are not P7 results.
