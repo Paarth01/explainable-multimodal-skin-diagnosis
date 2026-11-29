@@ -965,3 +965,171 @@ The definitions of the Shapley values, occlusion, the curves, the per-curve labe
   - stability: 4-player Spearman 0.81, metadata-only 0.63, permutation null about 0.5.
 
 Items 2–5 were added after these previews, so they are not blind. A structure-only smoke run of the amended runner (seed 0, 1 image per class, temporary folder) was used to check that it completes and writes every output. Its values were not inspected.
+
+## P6 — Explainability: results (`runs/p6_xai/`, code `7af57a1`)
+
+### Run record
+
+- **Run.** `scripts/run_xai.py` at `7af57a1`, with a clean working tree (recorded in `results.json`). It ran from 11:44 to 12:38 (about 55 min) on CPU with 4 torch threads. The raw outputs were committed (`1dcdf8e`) before this write-up.
+- **Data.** Development data only; the test set was not read.
+- **Integrity gate.** All 15 members reproduced their P3 out-of-fold probabilities bit for bit (maximum difference 0.0).
+- **Image path.** For all 49 images, the CLS recomputed from pixels equals the cached embedding (maximum difference 0.0), and the probabilities equal the saved P3 values (0.0).
+- **In-run checks.** All of them passed: for every Shapley chunk, all players present = f(x), and the values sum to f(x) − E_background f.
+- **Determinism.** Every smoke-run integrity and Shapley value recorded in the plan (seeds 0 and 1) is reproduced at the precision recorded there. The smoke outputs themselves were not kept. The plan's 7-image smoke values are not comparable, because they come from a different image sample.
+- **Post-hoc numbers.** Values marked *post-hoc* were requested by the write-up audit. They are not pre-registered. They come from `scripts/p6_posthoc.py`, which reads the committed P6 outputs, the P3 saved predictions (for each image's predicted class) and the development data (no test data). They are stored in `runs/p6_posthoc/results.json`.
+
+### 1. What drives the prediction: exact grouped Shapley values
+
+Share of total |φ| for the probability of the predicted class, pooled over the 8,005 out-of-fold development images:
+
+| Player | Seed 0 | Seed 1 | Seed 2 | Seed 0, background B | P3 mean attention weight |
+|---|---|---|---|---|---|
+| image | 0.808 | 0.814 | 0.799 | 0.805 | 0.230 |
+| age | 0.117 | 0.120 | 0.121 | 0.116 | 0.327 |
+| sex | 0.015 | 0.018 | 0.021 | 0.016 | 0.167 |
+| site | 0.060 | 0.048 | 0.058 | 0.063 | 0.276 |
+
+These shares depend on the fixed grouping (one 768-d image player against three metadata players) as well as on the background. A different grouping would give different shares.
+
+- **The image dominates.** It carries about 80% of the attribution.
+  - Its mean |φ| is 0.44–0.45 in probability units.
+  - For comparison, the mean absolute departure of the predicted-class probability from the background average is 0.51 (seed 0; post-hoc).
+- **Metadata carry about 20%, mostly age.** Site carries 5–6% and sex about 2%.
+- **Attention weights are not importance.** The attention weights put 77% on the three metadata tokens, while the Shapley values give them about 20%.
+  - This is consistent with the P3 diagnosis, based on contribution norms, that the image dominates the fused representation mainly through the residual path.
+  - The Shapley values measure the image's total effect and cannot separate the residual path from the attention path.
+- **By true class** (share of |φ|):
+  - site is largest for df (0.14 for seed 0; 0.08 for seeds 1 and 2) and akiec (0.07–0.09);
+  - age is largest for nv (0.14) and mel (0.11), seed 0;
+  - vasc is explained almost entirely by the image (0.94, seed 0).
+
+  These rankings hold in every seed and background. The by-class magnitudes vary more across seeds than the pooled shares in the table, which move by at most 0.015.
+
+**Stability** (true-class probability; per-image comparisons over 8,005 images; no undefined correlations, 0 NaN in every comparison):
+
+| Comparison | 4-player Spearman | Metadata-only Spearman | Top-player agreement | Image top in both | Per-player Spearman across images (image / age / sex / site) |
+|---|---|---|---|---|---|
+| seed 0 vs 1 | 0.80 (shuffle 0.67) | 0.65 (shuffle 0.41) | 0.87 (shuffle 0.79) | 0.82 | 0.82 / 0.86 / 0.69 / 0.73 |
+| seed 0 vs 2 | 0.81 (0.65) | 0.67 (0.39) | 0.87 (0.78) | 0.82 | 0.84 / 0.86 / 0.67 / 0.74 |
+| seed 1 vs 2 | 0.79 (0.64) | 0.64 (0.35) | 0.86 (0.78) | 0.81 | 0.84 / 0.87 / 0.77 / 0.74 |
+| background A vs B (seed 0) | 0.87 (0.67) | 0.74 (0.43) | 0.95 (0.79) | 0.86 | 0.90 / 0.91 / 0.95 / 0.94 |
+
+There are two kinds of reference.
+- **The amendment's references:** 0.6 for the 4-player Spearman and 0 for the metadata-only Spearman. They assume the metadata players are in random order within each image.
+- **The shuffle reference** (post-hoc, in brackets): each image paired with a random other image, mean of 5 permutations. It is higher, because one ordering dominates the population: age > site > sex in 51% of images and site > age > sex in 23% (seed 0).
+
+**Interpretation:**
+- **Above the shuffle reference, but by less than the references suggest.** Between seeds, per-image agreement beats the shuffle reference by 0.24–0.29 for the metadata-only ranking and by 0.13–0.15 for the 4-player ranking (post-hoc, computed from unrounded values).
+- **The training seed matters more than the background draw.**
+- **Per-image metadata attributions are only approximate.**
+  - Between the two backgrounds, the mean absolute change in a player's value is 18% of its mean absolute value for the image (0.070 against 0.378), and 27–32% for age, sex and site.
+  - Per image, the median relative change is about 17% for the image and 35–45% for the metadata players (post-hoc).
+
+### 2. The "unknown" metadata code
+
+φ_site for the **nv probability**, by recorded site (seed 0, background A; mean [95% lesion-grouped bootstrap CI], n records):
+
+| Site | φ_site (nv) | n | | Site | φ_site (nv) | n |
+|---|---|---|---|---|---|---|
+| unknown | +0.068 [+0.059, +0.077] | 186 | | chest | −0.002 [−0.005, +0.001] | 319 |
+| foot | +0.048 [+0.041, +0.057] | 262 | | neck | −0.003 [−0.007, +0.001] | 138 |
+| ear | +0.044 [+0.027, +0.065] | 45 | | lower extremity | −0.011 [−0.013, −0.010] | 1,643 |
+| genital | +0.042 [+0.029, +0.056] | 35 | | scalp | −0.016 [−0.023, −0.010] | 98 |
+| trunk | +0.037 [+0.034, +0.039] | 1,156 | | hand | −0.019 [−0.026, −0.012] | 60 |
+| acral | +0.019 [+0.006, +0.049] | 7 | | upper extremity | −0.026 [−0.029, −0.024] | 890 |
+| abdomen | +0.016 [+0.014, +0.017] | 807 | | face | −0.054 [−0.059, −0.049] | 622 |
+| back | +0.003 [+0.001, +0.004] | 1,737 | | | | |
+
+**The CIs reflect lesion sampling only,** for one member set (seed 0) and one background draw (amendment item 3). Between seeds, the estimates can move by more than these CI widths.
+- Unknown is +0.049 in seed 1, outside the seed-0 CI.
+- Back and chest change sign between seeds.
+- Hand and scalp are close to 0 in seed 2.
+- The direction is the same in all three seeds and both backgrounds for the 13 sites other than back and chest (post-hoc).
+
+**Findings:**
+- **"Unknown" raises the nv probability.** Compared with the background mix of recorded sites, recording the site as "unknown" raises it by +0.068 for seed 0, +0.049 for seed 1, +0.068 for seed 2, and +0.071 under background B.
+- **It is the largest positive site effect, but not unique.** It is largest in every seed and both backgrounds, but in seed 1 only narrowly (+0.049 against ear +0.043 and foot +0.042).
+  - Foot, ear, genital and trunk come next in every seed and background (+0.027 to +0.052), and face pushes away (−0.053 to −0.061).
+  - The pooled "known" group is close to 0 (−0.0004 to −0.0024) by construction (amendment item 5). So the plan's headline contrast, "unknown +0.068 against known −0.0004", overstates how special "unknown" is.
+- **It applies to non-nv lesions too.** Among the 186 unknown-site records, the push towards nv appears in each of the four true classes present (seed 0; lesion counts post-hoc):
+  - nv +0.071 (157 records, 141 lesions);
+  - mel +0.080 [+0.038, +0.120] (6 records, 4 lesions);
+  - bcc +0.061 [+0.020, +0.105] (5 records, 3 lesions);
+  - bkl +0.035 (18 records, 14 lesions).
+
+  CIs that rest on 3–4 lesions are only indicative. Across seeds and backgrounds:
+  - mel ranges from +0.056 to +0.088;
+  - bcc ranges from +0.043 to +0.061, positive throughout, although its seed-1 CI includes 0.
+
+  For these few melanomas the site code moves the model towards the benign class. This is consistent with the melanoma-recall loss under "unknown" metadata seen in P4 and P5.
+- **Sex "unknown"** (47 records) raises the nv probability by +0.022 (seeds 0 and 1), +0.054 (seed 2) and +0.024 (background B). Male is +0.004 and female −0.006 (seed 0).
+- **This is a learned association, not proof of a spurious shortcut.** 157 of the 186 unknown-site records (84%) are nv, against 67% of the development pool (post-hoc). The model has learned this association from the data. Whether it is a spurious shortcut cannot be decided from these values. It matters for the few non-nv lesions with an unknown site.
+
+### 3. Image explanations (49 images, 7 per true class, the seed-0 member of each image's fold)
+
+The member predicted 30 of the 49 images correctly (0.61; class-balanced sample). Each map explains the predicted class, so for the 19 misclassified images it explains the wrong prediction.
+
+How firm these labels are:
+- **Not blind.** The labels and the 0.5 threshold were fixed before the full run, but after the 7-image smoke run. The overall label was fixed after the reviewers' previews (see the plan and the amendment). These are descriptive checks, not blind predictions.
+- **Expectations.** Three of the four pre-stated expectations held. The fourth did not quite: EigenCAM (sign rule) was not merely close to random but worse than random on insertion and on the combined summary.
+
+**Faithfulness** (mean AUC; differences from random with lesion-grouped bootstrap 95% CIs; 49 images from 49 lesions):
+
+| Ordering | Deletion AUC (lower is better) | Minus random | Insertion AUC (higher is better) | Minus random | (Insertion − deletion) minus random | Overall label |
+|---|---|---|---|---|---|---|
+| occlusion | 0.336 | −0.197 [−0.260, −0.129], better | 0.750 | +0.194 [+0.132, +0.256], better | +0.391 [+0.285, +0.495], better | **faithful ordering** |
+| EigenCAM (sign rule) | 0.569 | +0.036 [−0.040, +0.109], not distinguishable | 0.471 | −0.085 [−0.149, −0.023], **worse** | −0.121 [−0.233, −0.006], **worse** | not shown to be faithful |
+| EigenCAM reversed | 0.471 | −0.062 [−0.121, −0.001], better | 0.569 | +0.013 [−0.056, +0.081], not distinguishable | +0.075 [−0.025, +0.175], not distinguishable | not shown to be faithful |
+| random | 0.533 | | 0.556 | | (insertion − deletion = +0.023 [−0.042, +0.088]) | |
+
+- **Occlusion is a faithful ordering by the pre-set rule.** It beats random on both curves on average, and on both curves for 38 of the 49 images individually (post-hoc).
+  - Occlusion and the curves use the same perturbation (grey blocks), so this shows that the maps are consistent with the model under that perturbation. It does not show that they are "correct" (circularity caveat).
+- **Neither EigenCAM orientation is shown to be faithful** (pre-set label).
+  - The sign-rule orientation is worse than random on insertion and on the combined summary.
+  - The reversed orientation is better than random only on deletion, by a margin that barely excludes 0 (upper CI bound −0.001). It is not distinguishable from random on the other two.
+  - The sign rule is weakly determined: the median |r| is 0.19, with 37 of 49 images below 0.3 and 17 below 0.1.
+  - The pattern seen in the reviewers' replica (both orientations better on deletion and worse on insertion) did not appear in the full sample.
+- **On average, EigenCAM's block ranking does not agree with occlusion's** in either orientation: −0.051 [−0.124, +0.021] for the sign rule, and +0.051 reversed.
+  - Under the grey-block perturbation, the regions EigenCAM ranks highest do not systematically coincide with those occlusion marks as class evidence.
+  - The weak sign does not rule out agreement or anti-agreement in single images (per-image ρ from −0.76 to +0.38; post-hoc).
+- **Randomisation check.** The trained-head and random-head occlusion maps correlate +0.030 [−0.039, +0.097], so occlusion **passes** the pre-set rule (upper bound below 0.5). On absolute maps the correlation is +0.084 [+0.032, +0.139].
+  - A pass shows only that the occlusion maps depend on the trained head.
+  - EigenCAM does not depend on the head at all, so it is unchanged by construction.
+- **Off-distribution inputs** (plan caveat). The model never saw grey blocks, nor an image paired with another patient's metadata.
+  - The grey substrate is not neutral (post-hoc). The fully grey image with the patient's metadata scores on average 0.58 for nv targets (7 images) and 0.51 for bkl targets (12). It scores 0.10 for mel. The class means are at most 0.003 for akiec, bcc, df and vasc.
+  - In 4 of the 49 images no single block lowers the target probability (post-hoc).
+  - Interventional Shapley values likewise separate correlated players (e.g. image and site) artificially.
+- **Figures** (`runs/p6_xai/figures/`, the first sampled image of each class) are illustrations, not evidence. Each overlay is scaled to that image's own maximum. Two of the seven explain misclassifications: bcc → nv and mel → akiec. Only the mel and nv figures have informative occlusion panels (largest single-block drop 0.49 and 0.27; post-hoc).
+  - **bcc** (ISIC_0026395, predicted nv): the occlusion panel is empty, because no single block lowers p(nv).
+  - **akiec, bkl, df and vasc:** the largest single-block drop is below 0.001, as it is in 13 of the 49 images (post-hoc). The per-image scaling magnifies these tiny differences. The block ordering can still be informative: for vasc ISIC_0029404 the occlusion deletion AUC is 0.088.
+  - **vasc** (ISIC_0029404): EigenCAM highlights the surrounding skin rather than the lesion, although its sign rule is comparatively well determined there (r = 0.63). The brightest occlusion block lies on a separate red structure at the top edge, not on the main lesion.
+
+### What can and cannot be concluded
+
+1. **The image drives the proposed model's predictions.** It carries about 80% of the Shapley attribution, and metadata about 20%, mostly age.
+   - This is consistent with P3 and P5, where attention fusion was not shown to improve on image-only (inconclusive in both; on test the member-level difference was essentially zero).
+   - The metadata still shift the predicted-class probability without a detectable accuracy gain.
+2. **The attention weights should not be presented as an explanation.** They put 77% of the weight on metadata that carry about 20% of the attribution.
+3. **The "unknown" site and sex codes raise the nv probability.** This includes the 6 melanomas (4 lesions) recorded with an unknown site, and the 5 BCCs (3 lesions) point the same way.
+   - For the attention model, this is direct model-level evidence of the "unknown ⇒ nv" association that P4 inferred but did not test. It is consistent with the P4 and P5 robustness finding, and supports its recommendation: exclude "unknown" fields or recode them as missing before inference.
+   - Most other sites also push consistently towards or away from nv, some by similar amounts, so the model uses site generally, not only the "unknown" code.
+4. **For class-specific visual explanations, use occlusion** (of the methods tested).
+   - It passes the faithfulness checks, subject to the circularity caveat and to the non-neutral grey substrate.
+   - The randomisation pass shows only that the maps depend on the trained head.
+   - Single-block maps are nearly flat (every block within ±0.011) for 11 of the 49 images, all predicted with p ≥ 0.988. That is half of the 22 predictions with p ≥ 0.98. Their block ordering can still be informative.
+   - In 2 more images (both predicted nv), every block raises p(nv), by 0.07–0.25 (post-hoc).
+5. **EigenCAM can be shown only as a backbone-level visualisation.** It is class-agnostic, it has an ambiguous sign, it is not shown to be faithful to the classifier (the sign-rule orientation is worse than random on insertion) and it shows no agreement with occlusion on average. It must not be described as showing why the model made a diagnosis.
+6. **Not shown:**
+   - clinical relevance of any map (no dermatologist assessment);
+   - per-class conclusions about images (7 per class);
+   - explanations on the test set (not run, because the test set is used);
+   - causal effects of the features (interventional Shapley values describe the model on partly off-distribution inputs, not the patients);
+   - explanations of the other arms (e.g. attention_relmask, which would remove the unknown-code effect by construction).
+
+### Status of synopsis Objective 5
+
+| Component | Status |
+|---|---|
+| EigenCAM | Delivered, labelled class-agnostic and backbone-level. Not shown to be faithful to the classifier (sign rule worse than random on insertion); no agreement with occlusion on average. |
+| Faithful class-specific method | Occlusion: passes the deletion and insertion checks (circularity caveat; non-neutral grey substrate). The randomisation pass shows only that the maps depend on the trained head. |
+| SHAP | Exact grouped Shapley values (all 16 coalitions; the quantity KernelSHAP estimates). Seed and background agreement is above a shuffle reference. The image dominates. The unknown-code effect is quantified. |
