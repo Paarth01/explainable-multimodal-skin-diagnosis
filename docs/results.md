@@ -905,3 +905,63 @@ Test-versus-development statements below use **member-level** values (§3 of the
     - Spearman EigenCAM vs occlusion −0.07; trained vs random-head occlusion −0.10.
 
 The runner code was written before the smoke run. The labels and the 0.5 threshold above were written after it. The expectations are therefore not independent predictions.
+
+### P6 pre-registration amendment (before the full P6 run)
+
+These changes come from an adversarial review of the P6 code: 4 lenses (methods, runner, design, adversarial execution), each checked by a skeptic. No must-fix defect was found in the computations. The review verified that:
+- the pinned DINOv2 processor outputs 3 × 224 × 224, and occluding block (r, c) changes exactly patch tokens (2r..2r+1, 2c..2c+1), in the row-major order used by `to_blocks` and EigenCAM;
+- the recomputed CLS equals the cached embedding (difference 0.0), and a retrained member reproduces P3 bit for bit;
+- the exact Shapley values satisfy efficiency on real data (to about 1e-15), and the full coalition reproduces the model's probabilities;
+- `coalition_value` pairs explained and background rows correctly (checked against a brute-force loop).
+
+The definitions of the Shapley values, occlusion, the curves, the per-curve labels and the randomisation threshold are **not** changed. The changes are:
+
+1. **EigenCAM orientation.** The sign rule (positive correlation with token norm) is weakly determined, because DINOv2's last_hidden_state is post-LayerNorm and its token norms vary little.
+   - Flipping the sign reverses the block ordering. With 64 blocks in 8 steps, insertion with an ordering O is the deletion path of the reversed ordering traversed backwards. So the flip swaps an image's deletion and insertion AUCs exactly (now unit-tested).
+   - The per-image signed correlation is recorded (`eigencam_sign_r`).
+   - The reversed orientation is reported next to the rule's (`eigencam_reversed`). Its deletion AUC is the rule's insertion AUC and vice versa, and its agreement with occlusion is the negated Spearman.
+   - The rule's orientation stays primary. Neither orientation is chosen after seeing the results.
+2. **Faithfulness summary.** Because insertion(O) = deletion(reversed O), the two curves are most-relevant-first and least-relevant-first deletion on the same grey substrate. This is adapted from RISE: grey substrate for both curves, block level, 9 points. RISE itself starts insertion from a blurred image, so here insertion is not a second kind of perturbation.
+   - **Overall label per ordering, computed in the runner:**
+     - "faithful ordering" only if better than random on **both** curves;
+     - "mixed" if better on one and worse on the other. Any spatially coherent ordering can produce this against scattered random blocks, so it is read as a coherence effect, not as attribution;
+     - "not shown to be faithful" otherwise.
+   - **Added:** `ins_minus_del` (insertion AUC − deletion AUC) per ordering, with a CI and the same label rule (higher is better). Reversing an ordering negates it, and its expected value for a random ordering is 0.
+   - All labels are now computed by the runner from the CIs, as the plan states them.
+3. **Background sensitivity.** The background-A CIs are conditional on the background draw, so the difference between backgrounds A and B is the measure of background uncertainty. For the seed-0 members, the runner now also reports for background B:
+   - shares and mean |φ|;
+   - the probe;
+   - per player, mean |φ_A − φ_B| next to mean |φ_A|.
+4. **Stability reference.** The 4-player Spearman has a high floor. If the image player ranks first in both explanations and the 3 metadata players are in random order, its expected value is 0.6. Added:
+   - the metadata-only Spearman (expected 0 under random order);
+   - the share of images where the image player ranks first in both;
+   - the per-player Spearman of φ across images;
+   - NaN counts.
+5. **Probe by category.** Interventional φ averaged over the population the background comes from is close to 0 by construction, so the pooled "known" group is close to 0 mechanically and can hide per-site effects of similar size. Added:
+   - φ_site and φ_sex for the nv probability by individual category;
+   - the unknown-site records by true class.
+
+   The write-up will say "the model raises the nv probability when the site is recorded as unknown". This is a learned dataset association (P4), not proof of a spurious shortcut.
+6. **Randomisation check.** The Spearman of the absolute maps is also reported, since Adebayo et al. (2018) report rank correlations with and without absolute values. A method computed through the head almost always passes, so a pass means only that the map depends on the trained head. It is weak evidence of faithfulness.
+7. **Engineering** (no effect on any value):
+   - Thread count: the torch thread count is set from P3's record (4) before retraining.
+   - Preflight and gate record: DINOv2 is loaded and the 49 image files are checked before training. `integrity_gate.json` is written whether the gate passes or fails.
+   - In-run checks:
+     - per Shapley chunk, value(all players) = f(x) (atol 1e-6) and efficiency (atol 1e-9);
+     - per image, CLS against the cache ≤ 1e-3 and probabilities against P3 ≤ 1e-4;
+     - non-finite values stop the bootstrap.
+   - Output labels: results.json states which output each section explains, and the images record member seed 0. The share of |φ| by true class is now emitted (the plan listed it).
+   - Tests now cover asymmetric block geometry, path order, the deletion/insertion identity, and multi-row coalition pairing against brute force. 83 tests pass.
+
+**Disclosure.** The reviewers' reports contained preliminary numbers. Some come from replica members trained at other thread counts, which are not bit-identical to P3. They were:
+- EigenCAM sign rule on the 49 sampled images: median |r| 0.19 (37 below 0.3, 17 below 0.1);
+- fold-3 replica, 15 sampled images, EigenCAM minus random:
+  - deletion −0.023 (rule) and −0.086 (reversed);
+  - insertion −0.129 and −0.066;
+- single-fold replicas (fold 0 where stated in the reports):
+  - site-unknown probe: background A +0.064, background B +0.087 (fold 0, 44 records);
+  - recorded sites: foot +0.090, face −0.059;
+  - within unknown-site records: bkl +0.072, nv +0.065;
+  - stability: 4-player Spearman 0.81, metadata-only 0.63, permutation null about 0.5.
+
+Items 2–5 were added after these previews, so they are not blind. A structure-only smoke run of the amended runner (seed 0, 1 image per class, temporary folder) was used to check that it completes and writes every output. Its values were not inspected.

@@ -1,4 +1,5 @@
 import unittest
+from itertools import combinations
 
 import numpy as np
 import torch
@@ -19,15 +20,42 @@ class TestImageExplanations(unittest.TestCase):
         self.assertGreater(m[:2].mean(), m[2:].mean())  # sign fixed towards the strong tokens
         self.assertAlmostEqual(float(m.min()), 0.0)
         self.assertAlmostEqual(float(m.max()), 1.0)
+        m2, r = eigencam(tokens, return_r=True)
+        np.testing.assert_array_equal(m, m2)
+        self.assertGreater(abs(r), 0.5)
 
     def test_blocks_and_occlusion(self):
-        self.assertEqual(to_blocks(np.ones((16, 16))).shape, (GRID, GRID))
+        b = to_blocks(np.arange(256.0).reshape(16, 16))
+        self.assertEqual(b.shape, (GRID, GRID))
+        self.assertEqual(b[0, 1], np.arange(256.0).reshape(16, 16)[0:2, 2:4].mean())  # row-major, not transposed
         px = torch.ones(3, 224, 224)
         out = occlude(px, [0, 63])
         self.assertEqual(float(out[:, :28, :28].abs().sum()), 0.0)
         self.assertEqual(float(out[:, -28:, -28:].abs().sum()), 0.0)
         self.assertEqual(float(out.sum()), 3 * (224 * 224 - 2 * 28 * 28))
+        one = occlude(px, [1])  # block 1 = row 0, column 1
+        self.assertEqual(float(one[:, 0:28, 28:56].abs().sum()), 0.0)
+        self.assertEqual(float(one.sum()), 3 * (224 * 224 - 28 * 28))
         np.testing.assert_allclose(occlusion_map(0.9, np.full(64, 0.4)), np.full((8, 8), 0.5))
+
+    def test_paths_follow_the_order(self):
+        px = torch.ones(3, 224, 224)
+        order = np.arange(64)[::-1]  # blocks 63, 62, ... first
+        dele = curve_images(px, order, steps=8, mode="deletion")
+        ins = curve_images(px, order, steps=8, mode="insertion")
+        removed = occlude(torch.zeros(3, 224, 224) + 1, range(56, 64))
+        torch.testing.assert_close(dele[1], removed)        # first step removes the top-ranked blocks 56..63
+        torch.testing.assert_close(ins[1], 1 - removed)     # first step reveals exactly blocks 56..63
+
+    def test_insertion_equals_reversed_deletion(self):
+        rng = np.random.default_rng(1)
+        px = torch.tensor(rng.normal(size=(3, 224, 224)), dtype=torch.float32)
+        order = rng.permutation(64)
+        dele_rev = curve_images(px, order[::-1], steps=8, mode="deletion")
+        ins = curve_images(px, order, steps=8, mode="insertion")
+        torch.testing.assert_close(dele_rev, ins.flip(0), rtol=0, atol=0)
+        curve = rng.random(9)
+        self.assertAlmostEqual(auc(curve), auc(curve[::-1]))  # so insertion AUC(O) = deletion AUC(reversed O)
 
     def test_deletion_and_insertion_paths(self):
         px = torch.ones(3, 224, 224)
@@ -63,6 +91,33 @@ class TestExactShapley(unittest.TestCase):
         full, empty = value(frozenset({0, 1, 2, 3})), value(frozenset())
         np.testing.assert_allclose(phi.sum(0), full - empty, atol=1e-12)
         np.testing.assert_allclose(full, head(x_img, x_clin), atol=1e-12)  # all players present = the model
+
+    def test_coalition_value_pairs_rows_like_a_brute_force_loop(self):
+        rng = np.random.default_rng(3)
+        x_img, x_clin = rng.normal(size=(3, 2)), rng.normal(size=(3, 3))
+        bg_img, bg_clin = rng.normal(size=(4, 2)), rng.normal(size=(4, 3))
+        groups = [[0], [1, 2]]
+
+        def head(img, clin):
+            z = img[:, 0] * clin[:, 1] + np.sin(img[:, 1]) - clin[:, 2] * clin[:, 0]
+            p = 1 / (1 + np.exp(-z))
+            return np.stack([p, 1 - p], axis=1)
+
+        value = coalition_value(head, x_img, x_clin, bg_img, bg_clin, groups, chunk=5)
+        for s in [frozenset(c) for k in range(4) for c in combinations(range(3), k)]:
+            expected = np.zeros((3, 2))
+            for i in range(3):
+                for j in range(4):
+                    img = x_img[i] if 0 in s else bg_img[j]
+                    clin = bg_clin[j].copy()
+                    for g, cols in enumerate(groups, start=1):
+                        if g in s:
+                            clin[cols] = x_clin[i, cols]
+                    expected[i] += head(img[None], clin[None])[0] / 4
+            np.testing.assert_allclose(value(s), expected, atol=1e-12)
+        np.testing.assert_allclose(value(frozenset({0, 1, 2})), head(x_img, x_clin), atol=1e-12)
+        with self.assertRaises(ValueError):  # a clinical column left out of every group
+            coalition_value(head, x_img, x_clin, bg_img, bg_clin, [[0], [1]])
 
 
 if __name__ == "__main__":

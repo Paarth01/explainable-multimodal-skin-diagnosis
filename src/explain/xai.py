@@ -8,8 +8,10 @@ Image side (requires a DINOv2 forward pass from pixels):
     member scaler -> FusionNet). Each 28 x 28 block (2 x 2 DINOv2 patches; 8 x 8 grid) is
     set to the ImageNet mean (0 after normalisation), and the drop in the target-class
     probability is recorded.
-  * Faithfulness: deletion and insertion curves (Petsiuk et al., RISE, 2018) for any
-    block ordering, compared with a random ordering.
+  * Faithfulness: deletion and insertion curves (adapted from Petsiuk et al., RISE, 2018:
+    grey substrate for both curves, block level) for any block ordering, compared with a
+    random ordering. With 64 blocks in 8 steps, insertion with an order equals deletion with
+    the reversed order traversed backwards, so insertion AUC(O) = deletion AUC(reversed O).
 Metadata side:
   * Exact grouped Shapley values over the players (image, age, sex, site), with an
     interventional background sample. All 16 coalitions are evaluated, so these are
@@ -48,18 +50,22 @@ def dino_tokens(model, px: torch.Tensor, batch: int = 8) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ image explanations
-def eigencam(patch_tokens: np.ndarray) -> np.ndarray:
+def eigencam(patch_tokens: np.ndarray, return_r: bool = False):
     """(256, 768) patch tokens -> (16, 16) map in [0, 1] from the first principal component.
 
     The SVD sign is arbitrary; it is fixed so the map correlates positively with the
-    token norms (where the activations are strongest)."""
+    token norms. DINOv2's last_hidden_state is post-LayerNorm, so the norms vary little and
+    this rule is often weakly determined: ``return_r`` also returns the signed correlation
+    before flipping (|r| near 0 = orientation close to arbitrary)."""
     x = patch_tokens - patch_tokens.mean(0, keepdims=True)
     _, _, vt = np.linalg.svd(x, full_matrices=False)
     proj = x @ vt[0]
-    if np.corrcoef(proj, np.linalg.norm(patch_tokens, axis=1))[0, 1] < 0:
+    r = float(np.corrcoef(proj, np.linalg.norm(patch_tokens, axis=1))[0, 1])
+    if r < 0:
         proj = -proj
     proj = proj.reshape(PATCH_GRID, PATCH_GRID)
-    return (proj - proj.min()) / (proj.max() - proj.min() + 1e-12)
+    m = (proj - proj.min()) / (proj.max() - proj.min() + 1e-12)
+    return (m, r) if return_r else m
 
 
 def to_blocks(map16: np.ndarray) -> np.ndarray:
@@ -131,7 +137,10 @@ def coalition_value(head_proba, x_img: np.ndarray, x_clin: np.ndarray, bg_img: n
     """value(S) for players [image, *groups]: features of players in S come from x, the rest from each
     background row; the result is the mean over the background of the class probabilities, shape (N, 7).
 
-    ``groups`` lists the clinical column indices of each metadata player (e.g. age, sex, site)."""
+    ``groups`` lists the clinical column indices of each metadata player (e.g. age, sex, site);
+    together they must cover every clinical column exactly once, so that value(all players) = f(x)."""
+    if sorted(c for g in groups for c in g) != list(range(x_clin.shape[1])):
+        raise ValueError("groups must partition the clinical columns")
     n, m = len(x_img), len(bg_img)
 
     def value(s):
