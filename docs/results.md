@@ -1135,3 +1135,50 @@ How firm these labels are:
 | EigenCAM | Delivered, labelled class-agnostic and backbone-level. Not shown to be faithful to the classifier (sign rule worse than random on insertion); no agreement with occlusion on average. |
 | Faithful class-specific method | Occlusion: passes the deletion and insertion checks (circularity caveat; non-neutral grey substrate). The randomisation pass shows only that the maps depend on the trained head. |
 | SHAP | Exact grouped Shapley values (all 16 coalitions; the quantity KernelSHAP estimates). Seed and background agreement is above a shuffle reference. The image dominates. The unknown-code effect is quantified. |
+
+## P7 — Sensitivity: age 0 treated as missing: pre-registered plan (written before the run)
+
+**Question.** On 2026-11-28 it was decided to keep an age of 0 as recorded, and to run one sensitivity analysis treating it as missing. This is that analysis.
+- **The images.** 35 development images have age 0: 28 nv, 5 bkl and 2 vasc, from 19 lesions, spread over all 5 folds. The next-smallest recorded age is 5.
+- **Why it matters.** The data cannot tell whether 0 is a real age (e.g. an infant) or a placeholder for an age that was not recorded.
+- **What is tested.** Whether any H1 conclusion depends on this coding choice.
+
+**Data.** Development pool only. The test set was used once in P5 and is not read, so the P5 test results cannot be re-examined under this variant.
+
+**Variant** (`scripts/run_age0_sensitivity.py`). Age 0 is recoded as missing in the raw metadata, before each fold's clinical encoder is fitted.
+- **Effects.**
+  - These rows get the training-fold median age and `age_reliable` = 0.
+  - The age mean and SD used for standardisation exclude them, so every `age_scaled` value shifts slightly.
+  - Nothing else changes.
+- **Check during the run.** `age_reliable` must flip for exactly 35 out-of-fold rows, or the run stops.
+
+**Arms.** fusion_clinical, concat and attention, with their P3 configurations, the same code and recipe, the same folds and seeds 0, 1, 2. fusion_image ignores metadata, so its P3 run is reused.
+
+**Integrity gate.** Before any variant is trained, the original members (age as recorded) are rebuilt. Each must reproduce its P3 out-of-fold predictions bit for bit, or the run stops.
+
+**Primary (pre-registered).** The three P3 H1 comparisons, recomputed with the variant arms and the P3 fusion_image arm:
+- attention − fusion_image;
+- attention − concat;
+- concat − fusion_image.
+
+They use the P3 decision rule: Holm within each metric, intersection–union on balanced accuracy and macro-F1, SESOI 0.02. For each comparison the P3 decision and the variant decision are reported side by side. The H1 conclusions are called **robust to the age-0 coding** if all three decisions are unchanged; any change is reported as a sensitivity.
+
+**Descriptive** (no decision rule):
+- **Per arm, variant − original** for balanced accuracy, macro-F1 and macro AUROC: corrected resampled t-test on the 5 fold-level differences, with 95% CIs.
+- **Prediction changes**, reported separately for two groups. For each group: changes in the predicted class, the mean absolute change in the true-class probability, and accuracy before and after.
+  - the 35 age-0 images (105 predictions over 3 seeds);
+  - the other 7,970 images (23,910 predictions).
+
+**Expectations, stated before the run:**
+- No H1 decision changes, because only 35 of 8,005 images (0.4%) change their age coding.
+- Aggregate metric changes are small (|Δ| < 0.01).
+- Changes may be relatively larger for fusion_clinical (metadata only), where age carries more weight.
+
+**Caveats, recorded before the run:**
+- 35 images from 19 lesions are too few for conclusions about the age-0 images themselves; those results are descriptive.
+- Whether 0 is a placeholder cannot be settled from the data.
+- Only clean development data. P4 and P5 are not re-run under the variant.
+
+**Outputs.** `runs/p7_age0/`: integrity_gate.json, `<arm>/results.json` and `predictions.csv`, comparisons.json, sensitivity.json. The runner refuses to overwrite.
+
+**Disclosure.** No smoke run with real values was made before this plan was written. Only the data description above (counts by class, lesion and fold) was seen.
