@@ -58,8 +58,8 @@ All splits, folds and features are committed; their key hashes are in [provenanc
 |---|---|
 | `age_scaled` | Age standardised with training statistics. A missing age is imputed with the training median. An age of 0 (35 development images) is kept as recorded and treated as observed. Treating it as missing instead (P7 sensitivity analysis) left the H1 decisions unchanged. That is weak evidence, because all three were already "inconclusive". It did change predictions for the 35 images themselves. |
 | `age_reliable`, `sex_reliable`, `localization_reliable` | 1 if age is observed and finite, or if sex/site is a category seen in training other than "unknown"; else 0 (missing, unknown or unseen). These flags signal input quality, not clinical confidence. In FusionNet, `age_reliable` is part of the age token; `sex_reliable` and `localization_reliable` are used only by the reliability mask. |
-| sex one-hot (5) | female, male, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |
-| site one-hot (17) | 14 observed sites, `__MISSING__`, `__UNKNOWN__`, `__UNSEEN__` |
+| sex one-hot (5) | female, male, `__UNKNOWN__`, `__MISSING__`, `__UNSEEN__` (in this column order) |
+| site one-hot (17) | 14 observed sites (alphabetical), then `__UNKNOWN__`, `__MISSING__`, `__UNSEEN__` |
 
 One-hot encoding replaces the synopsis's label encoding, which would impose a false order on the categories. The three reserved states are kept separate on purpose. In HAM10000, "unknown" is a recorded value that occurs mostly for benign lesions; it is not the same as a value that is absent.
 
@@ -197,7 +197,7 @@ All explanations are on development data and out-of-fold, for the proposed atten
 - **Process.**
   - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
   - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.
-  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5 and P6 the raw results were committed first, and the audited write-up followed in a separate commit.
+  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5, P6 and P7 the raw results were committed first, and the audited write-up followed in a separate commit.
   - **Audits.** The write-ups were audited from P3 onward.
 
 ## 11. Module map

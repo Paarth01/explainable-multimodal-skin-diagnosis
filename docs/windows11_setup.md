@@ -1,3 +1,8 @@
+> **HISTORICAL — superseded by README.md.** This page describes the original setup.
+> - Install from `requirements.lock`, as described in README.md.
+> - Use this page only for PowerShell activation troubleshooting (§2).
+> - Do not follow its merge steps, unpinned installs or feature extraction: the committed embeddings must not be regenerated.
+
 # DINOv2 CPU pipeline — Windows 11
 
 ## Environment

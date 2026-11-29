@@ -64,7 +64,7 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 
 **Integrity safeguards:**
 - **Plans and review.** From P3 onwards, every experiment had a written plan committed before its full run, and an adversarial code review. P2 had a code review but no written plan.
-- **Audits.** The write-ups of P3–P6 were independently audited for numbers and claims before they were committed.
+- **Audits.** The write-ups of P3–P7 were independently audited for numbers and claims before they were committed.
 - **Commit order.** From P5 onwards, raw results were committed before the write-up. In P2–P4 they were committed in the same commit as the write-up.
 - **No overwriting.** The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite existing outputs.
 
@@ -125,6 +125,11 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 
 ## Data
 
+**Source and licence.** HAM10000 is described in P. Tschandl, C. Rosendahl and H. Kittler, "The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions", *Scientific Data* 5, 180161 (2018).
+- Its Harvard Dataverse record (doi:10.7910/DVN/DBW86T, version 4.0) gives the terms of use as the **Creative Commons Attribution-NonCommercial 4.0 International** licence.
+- The files in this repository derived from it (metadata, splits, cached features) inherit those terms.
+- No licence has been chosen for the code.
+
 The split CSVs, CV folds, clinical features and cached image features are committed. **Do not regenerate them.** A different library version could produce a different split, and every result depends on these exact files (hashes in [docs/provenance.md](docs/provenance.md)).
 
 The raw images are needed only to re-extract features or to run the image explanations (P6):
@@ -169,7 +174,7 @@ DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 
 
 | Document | Contents |
 |---|---|
-| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6), results and write-ups (P2–P6; audited from P3), phase by phase |
+| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6, P7), results and write-ups (P2–P7; audited from P3), phase by phase |
 | [docs/architecture.md](docs/architecture.md) | System design: data flow, encoders, fusion models, training, evaluation, explainability |
 | [docs/synopsis_errata.md](docs/synopsis_errata.md) | Claim-by-claim corrections to the submitted synopsis, with evidence |
 | [docs/p5_test_protocol.md](docs/p5_test_protocol.md) | The final test protocol, as approved before the test set was opened |
@@ -186,6 +191,10 @@ DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 
 
 ## Limitations
 
+- **Low statistical power.** Comparisons rest on 5 lesion-grouped folds (df = 4 in the corrected resampled t-test), with Holm correction. Effects of 1–2 points can be neither confirmed nor excluded, which is why most decisions are "inconclusive". Seeds on the same folds are not independent replicates.
+- **Source confounding.** The images come from four acquisition sources with very different class mixes. The recorded "unknown" values come mostly from one source, so the model's "unknown ⇒ nv" association partly reflects the source. The source is never a model input, but it is visible in the images.
+- **No capacity matching.** Fusion arms have more parameters than the image-only arm, and concatenation's extra parameters sit on the metadata path. attention_noclin is the same-capacity control for attention.
+- **One untuned recipe.** All heads use the same recipe, which was not tuned per arm. Bit-exact determinism was established empirically, by reproducing saved predictions, not by enforcing deterministic algorithms.
 - **Single dataset.** One dataset (HAM10000) and one held-out split from the same distribution: no external validation.
 - **Lesion-grouped splits, not patient-grouped.** HAM10000 has no patient IDs.
 - **Frozen backbones at 224×224** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only.

@@ -1,6 +1,12 @@
 # Results log
 
-Every number here comes from a saved run under `runs/`. Each `results.json` records the git commit, the environment and the SHA-256 of the fold file. **All results are cross-validation results on the development pool (train + validation, 8,005 images). The test split has not been used.**
+Every number here comes from a saved run under `runs/`.
+- **Which data each phase uses.**
+  - P2–P4 and P7 are cross-validation results on the development pool (train + validation, 8,005 images).
+  - The held-out test split was used **exactly once**, in P5 (tag `p5-approved`, `runs/p5_test/attempt_1/`), and must never be used again.
+  - P6 explains development data only.
+- **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, and P7 in `sensitivity.json`.
+- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the P5 final status table and the P6 and P7 conclusions.
 
 ## Protocol (applies to every experiment)
 
@@ -186,11 +192,11 @@ Macro AUROC is descriptive only and not part of the decision rule:
 
 1. **The proposed attention fusion is not shown to improve on image-only, and it is not shown to be better than plain concatenation.**
    - Against image-only, the CIs span −2.5 to +3.8 points (balanced accuracy) and −2.9 to +5.2 points (macro-F1). The data neither support nor exclude a meaningful gain.
-   - Against concatenation, every point estimate favours concatenation: −1.4 balanced accuracy, −1.2 macro-F1, −1.2 AUROC. Four of 5 folds favour concatenation on balanced accuracy. The CI upper limits (+0.022 on both metrics) only just exceed the 0.02 SESOI, so a meaningful advantage for attention is not formally excluded. Under the pre-registered rule this is "inconclusive", not "worse".
+   - Against concatenation, every point estimate favours concatenation: −1.4 balanced accuracy, −1.2 macro-F1, −1.2 AUROC. Four of 5 folds favour concatenation on balanced accuracy. The CI upper limits (+0.022 on both metrics) only just exceed the 0. *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)*02 SESOI, so a meaningful advantage for attention is not formally excluded. Under the pre-registered rule this is "inconclusive", not "worse".
    - **Per the synopsis's own commitment, this is a negative or inconclusive result and must be reported as such.**
 2. **The most consistent effect is metadata through simple concatenation**, but it does not meet the pre-registered bar.
    - concat − fusion_image is positive in all 5 folds (balanced accuracy +0.013 to +0.037).
-   - Balanced accuracy: 95% CI [+0.001, +0.041], unadjusted p = 0.044. The CI uses the corrected SE but no multiplicity adjustment, and it just excludes 0.
+   - Balanced accuracy: 95% CI [+0.001, +0.041], unadjusted p = 0.044. The CI uses the corrected SE but no multiplicity adjustment, and it just excludes 0. *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)*
    - Macro-F1: CI [−0.001, +0.047], p = 0.053, which just includes 0.
    - Macro AUROC is also higher (descriptive: +0.008 [+0.002, +0.014]).
    - After Holm correction neither primary metric is significant, and the CIs are too wide to show equivalence.
@@ -416,7 +422,7 @@ Pooled out-of-fold results, seed 0, with lesion-grouped 95% CI:
 4. **The P3 fusion pattern is directionally consistent across the three frozen backbones, except for attention versus image-only.**
    - These are exploratory checks: 42 uncorrected tests in the P3b secondary family. The DINOv2 row is P3 itself, and all backbones share the same images, labels, folds, seeds and metadata. So this shows robustness to the choice of frozen feature extractor; it is not an independent replication of an effect P3 did not confirm.
    - *Concatenation versus image-only.*
-     - Balanced accuracy: +0.021 (DINOv2), +0.012 (ResNet-50), +0.025 (EfficientNet-B0), positive in 5, 4 and 5 of 5 folds. Only DINOv2's CI (not adjusted for multiplicity) just excludes 0: [+0.001, +0.041], p = 0.044, not significant after Holm in P3 (p = 0.13). The ResNet-50 [−0.030, +0.054] and EfficientNet-B0 [−0.015, +0.065] CIs include 0.
+     - Balanced accuracy: +0.021 (DINOv2), +0.012 (ResNet-50), +0.025 (EfficientNet-B0), positive in 5, 4 and 5 of 5 folds. Only DINOv2's CI (not adjusted for multiplicity) just excludes 0 *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)*: [+0.001, +0.041], p = 0.044, not significant after Holm in P3 (p = 0.13). The ResNet-50 [−0.030, +0.054] and EfficientNet-B0 [−0.015, +0.065] CIs include 0.
      - Macro AUROC improves on every backbone with the CI excluding 0: +0.008, +0.020 and +0.014, each positive in all 5 folds.
      - The direction is consistent with a small metadata benefit through simple concatenation.
    - *Attention versus image-only.* Inconsistent across backbones:

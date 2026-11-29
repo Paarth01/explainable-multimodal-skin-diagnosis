@@ -21,7 +21,7 @@ Recorded 2026-11-28, at baseline commit `524658b`. This file records where the e
 | Item | Value |
 |---|---|
 | Model | `facebook/dinov2-base` (ViT-B/14), frozen, `eval()` mode |
-| Hugging Face revision | `f9e44c814b77203eaa57a6bdbbd535f21ede1415`. This is the only cached snapshot. It was downloaded 2026-11-24 10:12, just before extraction began, so it is almost certainly the revision used. Not recorded by the extraction script. |
+| Hugging Face revision | `f9e44c814b77203eaa57a6bdbbd535f21ede1415`. Confirmed in P6: CLS tokens recomputed from pixels at this revision equal the cached embeddings exactly (maximum difference 0.0) for all 49 sampled development images. This is the only cached snapshot. It was downloaded 2026-11-24 10:12, just before extraction began, so it is almost certainly the revision used. Not recorded by the extraction script. |
 | `model.safetensors` SHA-256 | `d73036b56966966d07975d696bde331762f37297e2f095de8cea0040c3aa0841` |
 | `config.json` SHA-256 | `f7ff4cfa73d2f70647dbf6950541ad25d73082d54c2e7e9bded160c7656b2a70` |
 | `preprocessor_config.json` SHA-256 | `14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828` |

@@ -1,5 +1,9 @@
 # P5 — Final test-set evaluation protocol
 
+> **EXECUTED ONCE on 2026-11-29**: `runs/p5_test/attempt_1`; the write-up is in docs/results.md (P5). The test set is now spent.
+> - Never run `scripts/run_test.py` again, including from a checkout of the `p5-approved` tag. It would create `attempt_2` and read the test files a second time.
+> - The text below is the frozen protocol as approved before execution.
+
 **Status: FINAL — approved for execution at the commit tagged `p5-approved` (2026-11-29).** The single test run starts only after the project owner's explicit go-ahead. Before that tag, no test label, test prediction or test metric was computed by any project code.
 
 The test split is evaluated **once**. Every choice that could affect the result is fixed here before execution.

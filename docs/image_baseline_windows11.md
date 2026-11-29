@@ -1,3 +1,8 @@
+> **HISTORICAL — superseded by README.md.** This page describes the v1 image-only baseline as first built.
+> - Do not run its training command. `scripts/train_image_baseline.py` overwrites the committed v1 artifacts in `artifacts/image_baseline/`.
+> - To reproduce those artifacts exactly, use `python scripts/run_baselines.py --check-v1`.
+> - Install from `requirements.lock`.
+
 # Image-only DINOv2 baseline — Windows 11
 
 ## Expected existing data
