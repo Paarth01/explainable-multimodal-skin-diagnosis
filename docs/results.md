@@ -823,3 +823,85 @@ Test-versus-development statements below use **member-level** values (§3 of the
 - A single held-out test split from HAM10000 (same distribution; not external validation).
 - Synthetic MCAR metadata degradation.
 - Test verdicts describe these fixed ensembles, not the training procedure in general.
+
+## P6 — Explainability: pre-registered plan (written before the full P6 run)
+
+**Question.** Synopsis Objective 5: explain the proposed model's predictions, and check whether the explanations are faithful to the model. Everything in P6 is descriptive; no hypothesis decision depends on it.
+
+**Data.** Development pool only (8,005 images). The test set was used once in P5 and is not read here. Every explanation is out-of-fold: an image is explained by a member that neither trained nor selected on the image's fold.
+
+**Model.** The proposed model, DINOv2 attention fusion (`runs/p3_fusion/attention`). Its 15 members (5 folds × seeds 0, 1, 2) are retrained with the P3 code and configuration (`scripts/run_xai.py`). Each must reproduce its saved P3 out-of-fold probabilities bit for bit (maximum absolute difference 0.0), or the run stops.
+
+**1. Exact grouped Shapley values** (`src/explain/xai.py`)
+- **Players** (4):
+  - image: the whole scaled DINOv2 CLS embedding;
+  - age: age_scaled + age_reliable;
+  - sex: the sex one-hots + sex_reliable;
+  - site: the localization one-hots + localization_reliable.
+- **Value function (interventional).** For a coalition S, the features of players in S come from the explained image and the rest from each of 50 background rows. The class probabilities are averaged over the background.
+  - All 16 coalitions are evaluated, so the values are exact, not sampled. They are the quantity KernelSHAP estimates with the same background.
+  - Efficiency holds: the 4 values sum to f(x) minus the mean background prediction (unit-tested in `tests/test_xai.py`).
+- **Background.** 50 rows drawn without replacement from the member's training folds (seed (101, fold)). A second, independent background (seed (202, fold)) is used for the seed-0 members only, to measure background sensitivity.
+- **Explained outputs:**
+  - *Summary:* the probability of the class the member predicts. Reported as mean |φ| and share of total |φ| per player, overall and by true class, for each seed.
+  - *Stability:* the probability of the true class. Per image, the Spearman correlation of the 4 |φ| values and agreement of the top player. Compared between seeds (0–1, 0–2, 1–2) and between the two backgrounds (seed 0).
+  - *Shortcut probe* (follows up the P4 finding): φ_site and φ_sex for the nv probability, for records whose site (or sex) is recorded "unknown" against known. Lesion-grouped bootstrap 95% CIs.
+- **Attention weights.** The P3 mean attention weights are reported next to the Shapley shares. P3 already showed that attention weights are not importance.
+
+**2. Images: EigenCAM, occlusion and faithfulness**
+- **Sample.** 49 development images, 7 per true class, drawn with seed 2026 (49 different lesions). Each is explained by the seed-0 member of its fold, for the class that member predicts (the *target*).
+- **Pipeline.** Pixels → DINOv2 (frozen, pinned revision) → the member's scaler → FusionNet, with the image's own metadata. Checked against the stored values: the recomputed CLS against the cached embedding, and the recomputed probabilities against the saved P3 probabilities. Maximum differences are reported.
+- **EigenCAM.** The first principal component of the 256 last-layer patch tokens (16 × 16 map). Its sign is fixed so it correlates positively with token norm, and it is min–max scaled.
+  - It never uses the trained head. It is therefore **class-agnostic and backbone-level**: the same map for every class and every member.
+  - It is reported because the synopsis lists it, not as an explanation of the diagnosis.
+- **Occlusion (class-specific).** Each block of an 8 × 8 grid (28 × 28 px = 2 × 2 DINOv2 patches) is set to 0 in normalised space (the ImageNet mean colour), one at a time. Attribution = the drop in the target probability.
+- **Faithfulness: deletion and insertion curves** (Petsiuk et al., RISE, 2018).
+  - Blocks are removed (deletion, starting from the full image) or revealed (insertion, starting from the fully occluded image) in the order given by a map.
+  - 8 blocks per step give 9 points. The area under the target-probability curve is computed with the trapezoid rule.
+  - Orderings: occlusion; EigenCAM (block means); and one seeded random permutation per image.
+  - Lower deletion AUC and higher insertion AUC are better.
+  - **Labels (descriptive).** Each method is compared with random on each curve, using the lesion-grouped bootstrap 95% CI of the mean paired difference:
+    - "better than random" when the CI excludes 0 in the favourable direction;
+    - "worse than random" when it excludes 0 in the other direction;
+    - "not distinguishable from random" otherwise.
+- **Randomisation sanity check** (Adebayo et al., 2018).
+  - The occlusion map is recomputed with an untrained FusionNet head of the same architecture (torch seed 12345), for the same target class. The backbone, scaler and inputs are unchanged.
+  - The trained-head and random-head maps are compared per image with the Spearman correlation.
+  - Pre-set label: occlusion "passes" if the 95% CI upper bound of the mean correlation is below 0.5. This threshold is a judgement set before the run, not a standard.
+  - EigenCAM cannot pass this check: it does not depend on the head, so its map is unchanged by construction. This is why it is labelled backbone-level.
+- **Agreement.** The per-image Spearman correlation between the EigenCAM (block means) and occlusion maps, with a CI.
+- **Figures.** For the first sampled image of each class: the 224 crop, the EigenCAM overlay and the positive-occlusion overlay.
+
+**Interpretation caveats, recorded before the results:**
+- **Circularity.** Occlusion attributions and the deletion/insertion curves use the same perturbation (block → mean colour). Occlusion therefore starts with an advantage on these curves.
+  - Beating random shows that the map is consistent with the model under this perturbation. It does not show that the map is "correct".
+  - EigenCAM has no such advantage.
+- **Off-distribution inputs.** The model never saw grey blocks, nor an image paired with another patient's metadata (as in the Shapley evaluations).
+  - Interventional Shapley values describe the model, not the data-generating process.
+  - Correlated players (e.g. image and site) are separated artificially.
+- **Choices.** Shapley values depend on the player grouping and the background. Both are fixed above, and background sensitivity is measured.
+- **Sample size.** 49 images are enough to compare methods on average, not to characterise every class. Per-class image results are anecdotal, and the 7 figures are illustrations, not evidence.
+- **Not clinical validation.** No dermatologist assessed the maps. Whether they highlight clinically relevant regions is not evaluated.
+
+**Expectations, stated before the run** (based on P3, P4 and the smoke run below):
+- the integrity gate passes;
+- the image player dominates the Shapley values;
+- site "unknown" pushes the nv probability up;
+- EigenCAM is close to random on the faithfulness curves.
+
+**Outputs.** `runs/p6_xai/`: results.json, shapley_values.npz, image_explanations.csv, image_maps.npz and figures/. The runner refuses to overwrite. The raw outputs are committed before the write-up.
+
+**Transparency note.** A smoke run of this code was seen before this plan was written: seeds 0 and 1, 1 image per class, temporary folder, not kept.
+- The Shapley computation is deterministic, so the full run will reproduce the smoke values for seeds 0 and 1 exactly. Only seed 2 is new.
+- 1 of the 7 smoke images (vasc ISIC_0025321) is also in the 49-image sample.
+- The smoke results were:
+  - integrity gate 10/10 PASS (maximum difference 0.0); recomputed CLS equal to the cache (maximum difference 0.0);
+  - Shapley share of total |φ|, seed 0: image 0.808, age 0.117, sex 0.015, site 0.060;
+  - stability: seeds 0 vs 1, Spearman 0.80 and top-player agreement 0.87; backgrounds A vs B, 0.87 and 0.95;
+  - probe, seed 0: φ_site for nv +0.068 [0.059, 0.077] when site is "unknown" (186 images), against −0.0004 when known; sex "unknown" +0.022 (47 images);
+  - 7 images:
+    - deletion AUC: occlusion 0.22, EigenCAM 0.47, random 0.46;
+    - insertion AUC: occlusion 0.62, EigenCAM 0.40, random 0.45;
+    - Spearman EigenCAM vs occlusion −0.07; trained vs random-head occlusion −0.10.
+
+The runner code was written before the smoke run. The labels and the 0.5 threshold above were written after it. The expectations are therefore not independent predictions.
