@@ -648,3 +648,178 @@ Each cell is the mean difference with its 95% CI. "NI" means non-inferior on bot
 - **H2:** not confirmed; inconclusive in all three pre-registered states. At 100% degradation these contrasts test the fallback, not conditioning, and the exploratory 50% conditioning contrasts are also inconclusive.
 - **Robustness:** reliability masking gives predictable, state-invariant behaviour and prevents the "unknown"-state collapse seen in every other model. That comes at the cost of lower melanoma recall for attention_relmask (0.50, against 0.58 for image-only). gated_relmask degrades to image-only performance at 100% missing metadata. These are descriptive findings, not confirmatory tests.
 - **Still to run:** the single, final test-set evaluation (P5).
+
+
+## P5 — Final held-out test results (`runs/p5_test/attempt_1/`)
+
+### Run record
+
+- **Single execution.** `python scripts/run_test.py` ran once (2026-11-29, 08:33–09:14) at commit `fd6c3e9`, tagged `p5-approved`, following `docs/p5_test_protocol.md`. `attempt_1` is the only attempt. The raw record was committed unchanged (`b5ec96d`) before this write-up.
+- **Before any test file was parsed:**
+  - All **180/180** cross-validation members passed the integrity gate. Each reproduced its development predictions bit for bit, and the degraded arms reproduced their P4 metrics.
+  - All 7 test-file hashes were verified.
+- **Prediction lock.** Test predictions were made without labels and locked: 12 files, 696 arrays, manifest SHA-256 `231c7046…`. Only then were the labels read for scoring.
+- **Scoring:** 2,008 images, 1,494 lesions, lesion-grouped paired bootstrap with B = 5,000.
+- **Final models:** cross-validation ensembles, each the average of the 15 development members (5 folds × 3 seeds).
+
+### Pre-registered decisions (families A, B and C; Holm within family per primary metric; intersection–union rule; SESOI 0.02)
+
+Each cell is the paired difference between ensembles, with its 95% percentile CI and Holm-adjusted p. The fold-level column counts how many of the 5 seed-averaged fold-level differences between individual members have the same sign as the ensemble difference.
+
+| Family | Comparison (ensembles) | Balanced accuracy | Macro-F1 | Fold-level member differences with the same sign (bal / F1) | **Decision** |
+|---|---|---|---|---|---|
+| A | dinov2/attention - dinov2/fusion_image | -0.000 [-0.024, +0.023], Holm p = 0.957 | +0.022 [-0.004, +0.048], Holm p = 0.180 | 2/5 / 3/5 | **inconclusive** |
+| A | dinov2/attention - dinov2/concat | -0.016 [-0.043, +0.009], Holm p = 0.681 | +0.001 [-0.023, +0.025], Holm p = 0.938 | 3/5 / 1/5 | **inconclusive** |
+| A | dinov2/concat - dinov2/fusion_image | +0.016 [-0.009, +0.045], Holm p = 0.681 | +0.021 [-0.001, +0.045], Holm p = 0.180 | 4/5 / 5/5 | **inconclusive** |
+| B | dinov2/attention - resnet50/fusion_image | +0.072 [+0.020, +0.124], Holm p = 0.013 | +0.075 [+0.027, +0.123], Holm p = 0.005 | 5/5 / 5/5 | **improvement** |
+| B | dinov2/attention - efficientnet_b0/fusion_image | +0.049 [-0.004, +0.105], Holm p = 0.067 | +0.065 [+0.015, +0.117], Holm p = 0.014 | 5/5 / 5/5 | **inconclusive** |
+| C | dinov2/attention_relmask@joint100_missing - dinov2/attention_maskaug@joint100_missing | -0.010 [-0.026, +0.004], Holm p = 0.374 | +0.005 [-0.012, +0.023], Holm p = 1.000 | 4/5 / 2/5 | **inconclusive** |
+| C | dinov2/attention_relmask@joint100_unknown - dinov2/attention_maskaug@joint100_unknown | +0.029 [+0.009, +0.051], Holm p = 0.013 | -0.009 [-0.033, +0.018], Holm p = 1.000 | 4/5 / 4/5 | **inconclusive** |
+| C | dinov2/attention_relmask@joint100_unseen - dinov2/attention_maskaug@joint100_unseen | -0.010 [-0.026, +0.005], Holm p = 0.374 | +0.009 [-0.008, +0.029], Holm p = 0.891 | 4/5 / 3/5 | **inconclusive** |
+
+### Per-arm test results (clean metadata)
+
+- **Ensemble values are the test result.** Development scored individual members, so per the protocol only **member-level** values are compared with development.
+- **Ensemble ECE** is labelled *ensemble calibration*. Averaging lowers confidence, so it is not comparable with development ECE.
+
+| Arm | Ensemble balanced accuracy [95% CI] | Ensemble macro-F1 [95% CI] | Ensemble macro AUROC | Ensemble calibration (ECE) | Member-level test balanced accuracy (mean ± SD) | Member-level development CV balanced accuracy (mean ± SD) |
+|---|---|---|---|---|---|---|
+| dinov2/fusion_image | 0.685 [0.634, 0.736] | 0.656 [0.607, 0.699] | 0.958 | 0.040 | 0.660 ± 0.017 | 0.624 ± 0.031 |
+| dinov2/fusion_clinical | 0.338 [0.288, 0.387] | 0.220 [0.196, 0.244] | 0.740 | 0.169 | 0.293 ± 0.049 | 0.301 ± 0.039 |
+| dinov2/concat | 0.701 [0.655, 0.750] | 0.677 [0.630, 0.719] | 0.958 | 0.033 | 0.664 ± 0.019 | 0.645 ± 0.036 |
+| dinov2/gated | 0.701 [0.655, 0.750] | 0.678 [0.631, 0.720] | 0.958 | 0.043 | 0.667 ± 0.023 | 0.631 ± 0.028 |
+| dinov2/attention | 0.685 [0.637, 0.736] | 0.678 [0.630, 0.721] | 0.959 | 0.048 | 0.655 ± 0.015 | 0.631 ± 0.027 |
+| dinov2/concat_maskaug | 0.691 [0.645, 0.740] | 0.669 [0.622, 0.712] | 0.959 | 0.032 | 0.668 ± 0.013 | 0.641 ± 0.035 |
+| dinov2/gated_maskaug | 0.703 [0.657, 0.751] | 0.682 [0.636, 0.723] | 0.959 | 0.035 | 0.664 ± 0.018 | 0.636 ± 0.028 |
+| dinov2/attention_maskaug | 0.704 [0.657, 0.752] | 0.678 [0.630, 0.720] | 0.958 | 0.035 | 0.661 ± 0.018 | 0.630 ± 0.025 |
+| dinov2/attention_relmask | 0.701 [0.654, 0.750] | 0.677 [0.630, 0.717] | 0.956 | 0.030 | 0.661 ± 0.022 | 0.635 ± 0.032 |
+| dinov2/gated_relmask | 0.692 [0.645, 0.741] | 0.663 [0.614, 0.705] | 0.958 | 0.045 | 0.665 ± 0.021 | 0.629 ± 0.033 |
+| resnet50/fusion_image | 0.614 [0.566, 0.660] | 0.604 [0.555, 0.644] | 0.923 | 0.040 | 0.573 ± 0.024 | 0.530 ± 0.035 |
+| efficientnet_b0/fusion_image | 0.636 [0.587, 0.680] | 0.613 [0.564, 0.653] | 0.941 | 0.045 | 0.588 ± 0.026 | 0.540 ± 0.031 |
+
+Per-class recall of the clean ensembles:
+
+| Arm (clean ensemble) | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| dinov2/fusion_image | 0.56 | 0.69 | 0.70 | 0.52 | 0.60 | 0.85 | 0.87 |
+| dinov2/concat | 0.61 | 0.67 | 0.69 | 0.52 | 0.62 | 0.86 | 0.94 |
+| dinov2/attention | 0.52 | 0.70 | 0.74 | 0.48 | 0.63 | 0.85 | 0.87 |
+| resnet50/fusion_image | 0.59 | 0.60 | 0.61 | 0.32 | 0.56 | 0.84 | 0.77 |
+| efficientnet_b0/fusion_image | 0.58 | 0.68 | 0.64 | 0.44 | 0.52 | 0.85 | 0.74 |
+
+df (25 images) and vasc (31 images) are too small for per-class interpretation.
+
+### Metadata degradation on test (ensembles; balanced accuracy and per-class recall)
+
+| Arm (ensemble) | Clean bal / mel | 100% missing bal / mel | 100% unknown bal / mel / nv | 100% unseen bal / mel | 50% bal: missing / unknown / unseen |
+|---|---|---|---|---|---|
+| dinov2/concat | 0.701 / 0.62 | 0.662 / 0.60 | 0.598 / 0.27 / 0.96 | 0.658 / 0.61 | 0.681 / 0.653 / 0.681 |
+| dinov2/gated | 0.701 / 0.61 | 0.671 / 0.64 | 0.641 / 0.43 / 0.93 | 0.673 / 0.64 | 0.689 / 0.674 / 0.689 |
+| dinov2/attention | 0.685 / 0.63 | 0.685 / 0.65 | 0.634 / 0.30 / 0.93 | 0.693 / 0.65 | 0.683 / 0.668 / 0.687 |
+| dinov2/concat_maskaug | 0.691 / 0.60 | 0.677 / 0.58 | 0.640 / 0.32 / 0.95 | 0.677 / 0.58 | 0.685 / 0.671 / 0.688 |
+| dinov2/gated_maskaug | 0.703 / 0.60 | 0.686 / 0.59 | 0.658 / 0.45 / 0.92 | 0.679 / 0.59 | 0.696 / 0.682 / 0.695 |
+| dinov2/attention_maskaug | 0.704 / 0.66 | 0.695 / 0.64 | 0.656 / 0.41 / 0.91 | 0.695 / 0.64 | 0.699 / 0.682 / 0.701 |
+| dinov2/attention_relmask | 0.701 / 0.61 | 0.685 / 0.55 | 0.685 / 0.55 / 0.86 | 0.685 / 0.55 | 0.692 / 0.692 / 0.692 |
+| dinov2/gated_relmask | 0.692 / 0.63 | 0.669 / 0.59 | 0.669 / 0.59 / 0.86 | 0.669 / 0.59 | 0.687 / 0.687 / 0.687 |
+
+### Secondary contrasts (closed list; exploratory, uncorrected)
+
+| Secondary contrast (exploratory, uncorrected) | Balanced accuracy | Macro-F1 | Non-inferior to image-only? |
+|---|---|---|---|
+| dinov2/fusion_image − resnet50/fusion_image | +0.072 [+0.024, +0.122], p = 0.003 | +0.053 [+0.006, +0.100], p = 0.026 |  |
+| dinov2/fusion_image − efficientnet_b0/fusion_image | +0.049 [-0.001, +0.104], p = 0.055 | +0.043 [-0.003, +0.093], p = 0.073 |  |
+| resnet50/fusion_image − efficientnet_b0/fusion_image | -0.022 [-0.072, +0.032], p = 0.426 | -0.009 [-0.058, +0.040], p = 0.712 |  |
+| dinov2/gated_relmask@joint100_missing − dinov2/gated_maskaug@joint100_missing | -0.017 [-0.037, -0.001], p = 0.036 | -0.013 [-0.032, +0.003], p = 0.101 |  |
+| dinov2/gated_relmask@joint100_unknown − dinov2/gated_maskaug@joint100_unknown | +0.011 [-0.004, +0.027], p = 0.180 | -0.025 [-0.047, -0.004], p = 0.022 |  |
+| dinov2/gated_relmask@joint100_unseen − dinov2/gated_maskaug@joint100_unseen | -0.010 [-0.029, +0.007], p = 0.266 | -0.007 [-0.025, +0.009], p = 0.394 |  |
+| dinov2/attention_relmask@joint50_missing − dinov2/attention_maskaug@joint50_missing | -0.008 [-0.021, +0.004], p = 0.214 | -0.003 [-0.017, +0.011], p = 0.669 |  |
+| dinov2/attention_relmask@joint50_unknown − dinov2/attention_maskaug@joint50_unknown | +0.010 [-0.003, +0.024], p = 0.150 | -0.013 [-0.028, +0.003], p = 0.126 |  |
+| dinov2/attention_relmask@joint50_unseen − dinov2/attention_maskaug@joint50_unseen | -0.009 [-0.022, +0.004], p = 0.170 | -0.002 [-0.017, +0.012], p = 0.717 |  |
+| dinov2/concat@joint100_missing − dinov2/fusion_image | -0.024 [-0.044, -0.004], p = 0.020 | -0.009 [-0.032, +0.014], p = 0.456 | no |
+| dinov2/concat@joint100_unknown − dinov2/fusion_image | -0.087 [-0.115, -0.062], p < 0.001 | -0.013 [-0.048, +0.020], p = 0.402 | no |
+| dinov2/concat@joint100_unseen − dinov2/fusion_image | -0.027 [-0.048, -0.007], p = 0.005 | -0.018 [-0.041, +0.005], p = 0.125 | no |
+| dinov2/gated@joint100_missing − dinov2/fusion_image | -0.014 [-0.027, -0.002], p = 0.027 | -0.009 [-0.025, +0.007], p = 0.274 | no |
+| dinov2/gated@joint100_unknown − dinov2/fusion_image | -0.044 [-0.065, -0.025], p < 0.001 | -0.002 [-0.026, +0.022], p = 0.897 | no |
+| dinov2/gated@joint100_unseen − dinov2/fusion_image | -0.013 [-0.026, +0.000], p = 0.052 | -0.008 [-0.025, +0.009], p = 0.380 | no |
+| dinov2/attention@joint100_missing − dinov2/fusion_image | +0.000 [-0.032, +0.035], p = 0.965 | -0.008 [-0.035, +0.021], p = 0.559 | no |
+| dinov2/attention@joint100_unknown − dinov2/fusion_image | -0.051 [-0.079, -0.021], p = 0.002 | +0.006 [-0.025, +0.038], p = 0.725 | no |
+| dinov2/attention@joint100_unseen − dinov2/fusion_image | +0.008 [-0.021, +0.040], p = 0.700 | -0.007 [-0.032, +0.022], p = 0.619 | no |
+| dinov2/concat_maskaug@joint100_missing − dinov2/fusion_image | -0.008 [-0.021, +0.006], p = 0.252 | -0.009 [-0.024, +0.007], p = 0.258 | no |
+| dinov2/concat_maskaug@joint100_unknown − dinov2/fusion_image | -0.046 [-0.069, -0.024], p < 0.001 | +0.016 [-0.013, +0.046], p = 0.277 | macro-F1 only |
+| dinov2/concat_maskaug@joint100_unseen − dinov2/fusion_image | -0.008 [-0.021, +0.007], p = 0.290 | -0.007 [-0.022, +0.010], p = 0.410 | no |
+| dinov2/gated_maskaug@joint100_missing − dinov2/fusion_image | +0.001 [-0.014, +0.017], p = 0.933 | -0.000 [-0.016, +0.017], p = 0.979 | yes (both) |
+| dinov2/gated_maskaug@joint100_unknown − dinov2/fusion_image | -0.027 [-0.047, -0.010], p = 0.001 | +0.012 [-0.012, +0.034], p = 0.327 | macro-F1 only |
+| dinov2/gated_maskaug@joint100_unseen − dinov2/fusion_image | -0.007 [-0.021, +0.009], p = 0.395 | -0.006 [-0.022, +0.010], p = 0.464 | no |
+| dinov2/attention_maskaug@joint100_missing − dinov2/fusion_image | +0.009 [-0.007, +0.027], p = 0.258 | -0.002 [-0.016, +0.014], p = 0.826 | yes (both) |
+| dinov2/attention_maskaug@joint100_unknown − dinov2/fusion_image | -0.029 [-0.049, -0.012], p = 0.002 | +0.012 [-0.012, +0.033], p = 0.311 | macro-F1 only |
+| dinov2/attention_maskaug@joint100_unseen − dinov2/fusion_image | +0.009 [-0.007, +0.027], p = 0.264 | -0.006 [-0.023, +0.010], p = 0.456 | balanced accuracy only |
+| dinov2/attention_relmask@joint100_missing − dinov2/fusion_image | -0.001 [-0.014, +0.014], p = 0.927 | +0.003 [-0.014, +0.021], p = 0.743 | yes (both) |
+| dinov2/attention_relmask@joint100_unknown − dinov2/fusion_image | -0.001 [-0.014, +0.014], p = 0.927 | +0.003 [-0.014, +0.021], p = 0.743 | yes (both) |
+| dinov2/attention_relmask@joint100_unseen − dinov2/fusion_image | -0.001 [-0.014, +0.014], p = 0.927 | +0.003 [-0.014, +0.021], p = 0.743 | yes (both) |
+| dinov2/gated_relmask@joint100_missing − dinov2/fusion_image | -0.016 [-0.034, -0.000], p = 0.049 | -0.014 [-0.033, +0.005], p = 0.155 | no |
+| dinov2/gated_relmask@joint100_unknown − dinov2/fusion_image | -0.016 [-0.034, -0.000], p = 0.049 | -0.014 [-0.033, +0.005], p = 0.155 | no |
+| dinov2/gated_relmask@joint100_unseen − dinov2/fusion_image | -0.016 [-0.034, -0.000], p = 0.049 | -0.014 [-0.033, +0.005], p = 0.155 | no |
+
+### What the test shows
+
+Test-versus-development statements below use **member-level** values (§3 of the protocol): the mean of the 5 seed-averaged fold-level differences between individual members. Ensemble values are the test result, but ensembling helps arms unevenly (+2.3 to +4.8 points of balanced accuracy), so they are not compared with development.
+
+1. **H1 (attention fusion improves over image-only and over concatenation): not supported on the held-out test, consistent with development.**
+   - All three family-A decisions are "inconclusive".
+   - attention − image-only (ensembles): balanced accuracy −0.000 [−0.024, +0.023]; macro-F1 +0.022 [−0.004, +0.048].
+   - At member level the difference is essentially zero on both metrics (−0.005 and +0.000). The ensemble macro-F1 lean comes from ensembling, not from attention.
+   - attention − concat: −0.016 [−0.043, +0.009] balanced accuracy and +0.001 macro-F1 (ensembles); −0.009 and −0.007 at member level.
+   - **Concatenation versus image-only.** Concat again points above image-only, but at member level the lean is small: +0.005 balanced accuracy (4 of 5 fold-level differences positive) and +0.007 macro-F1 (5 of 5), against +0.021 and +0.023 in development. The ensemble differences (+0.016 and +0.021, not significant after correction) are larger because concat gains more from ensembling (+3.7 against +2.6 points).
+2. **Objective 6 (the proposed system against the CNN baselines): partly replicated.**
+   - **Against ResNet-50: "improvement",** as in development. Ensembles: +0.072 [+0.020, +0.124] balanced accuracy and +0.075 [+0.027, +0.123] macro-F1, Holm p ≤ 0.013. Member level: +0.082 and +0.085, with all 5 fold-level differences positive.
+   - **Against EfficientNet-B0: "inconclusive" on test, where development said "improvement".**
+     - Macro-F1 is significant: +0.065 [+0.015, +0.117], Holm p = 0.014.
+     - Balanced accuracy is not: +0.049 [−0.004, +0.105], Holm p = 0.067. The rule requires both, even though all 5 fold-level member differences are positive on both metrics.
+     - *Diagnosis (§10).* At member level the gap is +0.068 balanced accuracy and +0.076 macro-F1 on test, against +0.090 and +0.085 in development. So the gap is smaller on this test sample, and the CNN members gain more from test than attention does (§6 below). Ensembling narrows the balanced-accuracy gap further (EfficientNet-B0 gains +4.8 points from ensembling, attention +3.0).
+     - Both verdicts are reported. Neither should be dropped.
+   - As in development, the gain is mainly the backbone (secondary):
+     - DINOv2 image-only − ResNet-50 image-only: +0.072 [+0.024, +0.122];
+     - DINOv2 image-only − EfficientNet-B0 image-only: +0.049 [−0.001, +0.104];
+     - attention − image-only on DINOv2 (the fusion term): essentially zero (see item 1).
+3. **H2 (reliability conditioning beyond masking augmentation): not confirmed; all three family-C decisions are "inconclusive".**
+   - Under *unknown*, balanced accuracy favours the reliability mask: +0.029 [+0.009, +0.051], Holm p = 0.013. Macro-F1 does not agree (−0.009 [−0.033, +0.018], Holm p = 1.000), so under the intersection–union rule the decision is "inconclusive".
+   - In development neither metric was significant (balanced accuracy +0.034, Holm p = 0.87; macro-F1 +0.008).
+   - Under missing and unseen the differences are about −0.010, with CIs including 0.
+4. **The "unknown ⇒ nv/bkl" failure mode found in P4 replicates on held-out data** (descriptive; synthetic 100% stress test).
+   - With every field set to "unknown", plain concatenation falls from 0.701 to 0.598 balanced accuracy. **Melanoma recall falls from 0.62 to 0.27**, while nv recall rises to 0.96.
+   - Attention falls from 0.685 to 0.634, with melanoma recall 0.63 → 0.30.
+   - Masking augmentation only softens it: melanoma recall 0.32–0.45.
+   - **The reliability-masked models avoid the state-specific drop by construction.** Both are state-invariant. attention_relmask stays at 0.685 in every state and is descriptively non-inferior to image-only on both metrics at 100% degradation (ensembles: −0.001 [−0.014, +0.014]).
+   - **But reliability masking does not avoid the melanoma cost of losing metadata.** As in P4, attention_relmask has the lowest melanoma recall of any arm under missing or unseen: 0.55 [0.47, 0.63], against 0.58–0.65 for the other arms and 0.60 for image-only on clean data. The CIs overlap.
+5. **Non-inferiority labels change between development and test in both directions,** but the labels are not like-for-like. The test labels come from ensemble bootstrap CIs; the development labels came from cross-validation CIs.
+   - **gated_relmask:** non-inferior in development; not on test (ensembles −0.016 [−0.034, −0.000]).
+   - **attention_relmask:** too wide to label in development; non-inferior on test.
+   - **Masking-augmented arms:** several labels also change, e.g. gated_maskaug at 100% unseen (non-inferior on both → not) and attention_maskaug at 100% missing (not → non-inferior on both).
+   - **At member level, the like-for-like comparison, both relmask arms behave as in development:**
+     - gated_relmask − image-only: −0.002 balanced accuracy and −0.006 macro-F1 (development −0.003 and −0.006);
+     - attention_relmask − image-only: −0.013 and −0.018 (development −0.009 and −0.016).
+
+     Per §10, the label changes reflect the ensembles, which gain unequally from averaging, not a change in member behaviour.
+   - **Replicated:** plain concatenation with all metadata missing is below image-only again (ensembles −0.024 [−0.044, −0.004]).
+6. **Absolute level.**
+   - Individual members of every image-based arm score higher balanced accuracy on test than in development CV, from +1.9 points (concat) to +4.7 (EfficientNet-B0). The metadata-only arm is slightly lower (−0.8).
+   - The shift is not specific to the proposed model, but it is largest for the CNN baselines (ResNet-50 +4.3, EfficientNet-B0 +4.7) and smaller for attention (+2.5). That narrows the family-B member-level gaps (attention − EfficientNet-B0: +0.090 → +0.068; attention − ResNet-50: +0.100 → +0.082). Its cause is not established.
+   - Ensembling adds a further 2.3–4.8 points.
+   - The best clean ensembles reach about 0.70 balanced accuracy and 0.68 macro-F1 (macro AUROC about 0.96).
+
+### Final status of the research questions
+
+| Question | Development (5-fold CV) | Held-out test | Overall |
+|---|---|---|---|
+| H1: attention fusion beats image-only and concatenation (DINOv2 fixed) | inconclusive (all 3) | inconclusive (all 3) | **Not supported.** At member level, attention − image-only is essentially zero on test. |
+| Objective 6: proposed system vs ResNet-50 / EfficientNet-B0 (frozen) | improvement / improvement | improvement / inconclusive | **Partly supported.** The gain comes mainly from the DINOv2 backbone. The EfficientNet-B0 gap is smaller on test (member level +0.068 against +0.090). |
+| H2: reliability conditioning beyond masking augmentation | inconclusive (all 3) | inconclusive (all 3) | **Not confirmed.** |
+| Robustness to "unknown" metadata (descriptive, exploratory; synthetic 100% stress test) | shortcut found | shortcut replicated | Every fusion model without reliability masking, including the masking-augmented ones, loses melanoma recall under "unknown" (0.27–0.45, against 0.60–0.66 clean). Reliability masking avoids this state-specific drop by construction, but at a melanoma-recall cost (attention_relmask 0.55 against image-only 0.60). If such a model were used, "unknown" fields should be excluded or recoded as missing before inference. |
+
+### Scope
+
+- Frozen feature extractors, CPU only.
+- Lesion-grouped, not patient-grouped, splits.
+- A single held-out test split from HAM10000 (same distribution; not external validation).
+- Synthetic MCAR metadata degradation.
+- Test verdicts describe these fixed ensembles, not the training procedure in general.
