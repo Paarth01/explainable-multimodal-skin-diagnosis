@@ -14,7 +14,10 @@ def main():
     p.add_argument("--hidden-dim",type=int,default=256)
     p.add_argument("--seed",type=int,default=42)
     p.add_argument("--output-dir",type=Path,default=ROOT/"artifacts"/"image_baseline")
+    p.add_argument("--force",action="store_true",help="allow writing into an existing output folder")
     a=p.parse_args()
+    if (a.output_dir/'mlp_best.pt').exists() and not a.force:  # guard added 2026-11-29: v1 artifacts are committed
+        sys.exit(f'{a.output_dir} holds the committed v1 baseline; refusing to overwrite (use --force or a new --output-dir).')
     results=run(ROOT,a.output_dir,a.models,a.epochs,a.batch_size,a.patience,
         a.learning_rate,a.hidden_dim,a.seed)
     for name,m in results.items():

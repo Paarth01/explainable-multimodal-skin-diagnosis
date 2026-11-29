@@ -11,6 +11,11 @@ from PIL import Image, UnidentifiedImageError
 PROJECT_ROOT = Path(__file__).resolve().parent
 
 DATASET_DIR = PROJECT_ROOT / "data" / "raw" / "HAM10000"
+
+# Guard (added 2026-11-29): the outputs below are committed and authoritative; refuse to overwrite them.
+import sys
+if (PROJECT_ROOT / "reports" / "dataset_validation" / "class_distribution.csv").exists() and "--force" not in sys.argv:
+    sys.exit("reports/dataset_validation exists and is committed; refusing to overwrite (pass --force only to rebuild deliberately).")
 IMAGE_DIR = DATASET_DIR / "images"
 
 METADATA_CANDIDATES = [

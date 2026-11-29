@@ -1332,3 +1332,60 @@ Concat's balanced-accuracy difference (−0.0075) is close to its noise limit (0
    - whether age 0 is a placeholder for an unrecorded age.
 
 **Status.** The 2026-11-28 decision to keep age 0 as recorded stands, and the planned sensitivity analysis is done.
+
+## P8 — Supplementary descriptive analyses: plan (written before the run; post-hoc)
+
+**Why.** A completeness check on 2026-11-29 found two gaps:
+- outputs promised by the synopsis or the P5 protocol that were computed but never reported (precision, per-class F1, accuracy, confusion matrices);
+- secondary analyses from the original plan that never ran (per-source performance, melanoma sensitivity at fixed specificity, the naturally-missing subgroup, case studies, report figures).
+
+All of P8 is **post-hoc and descriptive**. No decision depends on it, and nothing here changes a pre-registered conclusion.
+
+**Data.** Committed run records and development data only. P8 trains nothing. The test set is not read: section C reuses the P5 results already stored in `runs/p5_test/attempt_1/results.json`, without test labels or lock files.
+
+**Analyses** (fixed before running; `scripts/run_p8_supplementary.py`):
+- **A. CV metrics not yet reported.** For DINOv2 fusion_image, fusion_clinical, concat, attention and attention_relmask, and ResNet-50 and EfficientNet-B0 image-only:
+  - accuracy, macro precision/recall/F1, weighted F1, AUROC, ECE, Brier and log loss (mean ± SD over 15 runs);
+  - per-class precision/recall/F1;
+  - confusion matrices pooled over the 15 runs.
+
+  Also the t-statistics of the pre-registered P3 and P3b comparisons.
+- **B. Fused vs metadata-only.** attention, concat and fusion_image − fusion_clinical, on balanced accuracy and macro-F1. Corrected resampled t-test, uncorrected.
+- **C. Stored P5 test metrics.** For the same arms:
+  - ensemble accuracy, AUROC, ECE, Brier and log loss;
+  - per-class precision/recall/F1 derived arithmetically from the stored confusion matrices;
+  - the stored per-class recall CIs and member-level mean ± SD;
+  - the stored joint-50% draw SD.
+- **D. Per-source performance** (audit E10). Out-of-fold predictions of fusion_image, concat, attention and attention_relmask, per acquisition source: recall for classes with at least 10 images in that source, balanced accuracy over those classes, and accuracy. Each is a mean over the 3 seeds.
+- **E. Melanoma sensitivity at specificity 0.80 and 0.90** (audit secondary metric). One-vs-rest melanoma probability, operating point from each (seed, fold)'s ROC. Arms: fusion_image, concat, attention, and ResNet-50 and EfficientNet-B0 image-only. Exploratory corrected resampled t-tests:
+  - attention − fusion_image;
+  - attention − concat;
+  - concat − fusion_image;
+  - attention − ResNet-50;
+  - attention − EfficientNet-B0.
+- **F. Naturally-missing subgroup** (audit E8). Development images with age missing or sex/site recorded "unknown", against the rest. Same metrics and arms as D.
+- **G. Case studies.** The 7 P6 figure images, each in one figure combining the P6 image panels with that image's grouped Shapley values for the predicted class (seed-0 member, background A), its metadata and top-3 probabilities. Also the Shapley values of the unknown-site melanomas towards nv and mel.
+- **H. Report figures:**
+  - confusion matrices (CV pooled, and the stored test ensemble) for attention and the three image-only models;
+  - inner-fold macro-F1 learning curves;
+  - Shapley share by class (P6);
+  - P4 degradation curves against the image-only line.
+- **I. Data-card statistics.**
+  - acquisition source × class and dx_type × class;
+  - missing/unknown counts by source and age coding;
+  - clinical columns never active, and the reliability-flag redundancy;
+  - a near-duplicate proxy: DINOv2 cosine similarity between images in different CV folds.
+
+**Caveats, recorded before the run:**
+- **Post-hoc.** Many quantities, with no multiplicity correction. CIs and p-values are descriptive.
+- **Small subgroups.** Per-source and subgroup estimates have small per-class counts, and the sources differ in class mix: vidir_molemax is almost all nv.
+- **Sensitivity at fixed specificity** uses an operating point set on the evaluated fold itself. It summarises ranking quality, not a deployable threshold.
+- **Case studies.** Per-image values are approximate, and EigenCAM is class-agnostic.
+- **Section C** reports already-computed test results. Nothing in P8 is a new test evaluation.
+
+**Outputs.** `runs/p8_supplementary/`: results.json, case_studies.csv and figures/. The runner refuses to overwrite.
+
+**Disclosure.** No P8 number had been computed before this plan. Seen earlier:
+- the completeness check's description of what the run records contain;
+- the 2026-11-28 audit's data facts;
+- during the accidental regeneration recorded in provenance.md, the class counts of a split that is not the project's.

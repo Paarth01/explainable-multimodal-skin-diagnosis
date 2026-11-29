@@ -9,6 +9,11 @@ DATA_DIR = (
 )
 
 OUTPUT_DIR = ROOT / "reports" / "clinical_metadata"
+
+# Guard (added 2026-11-29): the outputs below are committed and authoritative; refuse to overwrite them.
+import sys
+if (OUTPUT_DIR / "age_distribution.csv").exists() and "--force" not in sys.argv:
+    sys.exit("reports/clinical_metadata exists and is committed; refusing to overwrite (pass --force only to rebuild deliberately).")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 splits = {

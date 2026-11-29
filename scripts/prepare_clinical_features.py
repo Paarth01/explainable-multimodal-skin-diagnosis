@@ -26,6 +26,8 @@ IDENTIFIER_COLUMNS = ["image_id", "lesion_id", "dx"]
 
 
 def main() -> None:
+    if ARTIFACT_PATH.exists() and "--force" not in sys.argv:  # guard added 2026-11-29
+        sys.exit(f"{ARTIFACT_PATH} exists and is committed; refusing to overwrite (pass --force only to rebuild deliberately).")
     frames = {}
     for name, path in PARTITIONS.items():
         if not path.exists():

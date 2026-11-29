@@ -64,6 +64,16 @@ The ResNet-50 features were extracted before the EfficientNet normalisation fix.
 
 **Why the split must never be regenerated:** the scikit-learn version used to create it is unknown, so re-running the script could produce a different split. The CSVs below are authoritative.
 
+**Accidental regeneration on 2026-11-29 (recovered; nothing committed or used).**
+- **What happened.** While overwrite guards were being added, `create_dataset_splits.py` and `scripts/prepare_clinical_features.py` were run once by mistake, before the guards existed. `scripts/train_image_baseline.py` was also run, but it failed before writing anything.
+- **Result.** With scikit-learn 1.9.1 the split script produced a **different split**: train / validation / test 6,408 / 1,602 / 2,003 images, instead of 6,400 / 1,605 / 2,008. This confirms the warning above.
+- **Recovery.**
+  - The committed files were restored from git, and all of them match the SHA-256 values in this file.
+  - The fold file and `artifacts/image_baseline/` were untouched.
+  - No run, model or result used the regenerated files.
+- **Prevention.** These scripts now refuse to overwrite committed outputs unless `--force` is passed; the guards were tested on sandbox copies.
+- **Disclosure.** The printed class counts of the regenerated split were seen. They are not the project's test set.
+
 ## Cross-validation folds (added in P1, 2026-11-28)
 
 | Item | Value |

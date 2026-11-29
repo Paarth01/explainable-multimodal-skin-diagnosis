@@ -13,15 +13,16 @@ from transformers import AutoImageProcessor, AutoModel
 
 
 DEFAULT_MODEL_ID = "facebook/dinov2-base"
+DEFAULT_REVISION = "f9e44c814b77203eaa57a6bdbbd535f21ede1415"  # the revision of the cached embeddings (provenance.md)
 EXPECTED_HIDDEN_SIZE = 768
 
 
-def load_dinov2(model_id: str = DEFAULT_MODEL_ID, device: str = "cpu"):
-    """Load the pretrained DINOv2 model and its official image processor."""
+def load_dinov2(model_id: str = DEFAULT_MODEL_ID, device: str = "cpu", revision: str | None = DEFAULT_REVISION):
+    """Load the pretrained DINOv2 model and its official image processor at a pinned revision."""
     if device != "cpu":
         raise ValueError("This project implementation is intentionally CPU-only.")
-    processor = AutoImageProcessor.from_pretrained(model_id)
-    model = AutoModel.from_pretrained(model_id)
+    processor = AutoImageProcessor.from_pretrained(model_id, revision=revision)
+    model = AutoModel.from_pretrained(model_id, revision=revision)
     model.to(torch.device("cpu"))
     model.eval()
 

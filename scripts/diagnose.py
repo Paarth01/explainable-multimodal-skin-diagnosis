@@ -1,0 +1,149 @@
+"""Research prototype: diagnose ONE dermoscopic image with age, sex and site, and write an explained report.
+
+Usage (PowerShell, from the project root):
+  python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out reports\\case_1
+
+Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> the saved attention ensemble
+(artifacts/attention_ensemble, 15 members; mean probability) -> explanations (exact grouped Shapley values,
+occlusion, EigenCAM). Writes report.md, report.json and figure.png to a NEW folder (refuses to overwrite).
+
+NOT A MEDICAL DEVICE. This is a research prototype trained on HAM10000 (dermoscopic images, 7 classes).
+Do not use it for clinical decisions. Do not run it on held-out test images: the test set was used once (P5).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np
+import pandas as pd
+import torch
+from PIL import Image, ImageDraw, ImageFont
+
+from src.baselines.image_baseline import CLASSES
+from src.explain.diagnose import PLAYERS, explain_case, prepare_metadata
+from src.explain.xai import GRID, dino_tokens, load_dinov2, occlude, overlay
+from src.models.ensemble import Ensemble
+
+ENSEMBLE = ROOT / "artifacts" / "attention_ensemble"
+NAMES = {"akiec": "actinic keratosis / intraepithelial carcinoma", "bcc": "basal cell carcinoma",
+         "bkl": "benign keratosis-like lesion", "df": "dermatofibroma", "mel": "melanoma",
+         "nv": "melanocytic nevus", "vasc": "vascular lesion"}
+CAVEATS = [
+    "Research prototype; not a medical device and not for clinical decisions.",
+    "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
+    "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5).",
+    "Attention fusion was not shown to improve on the image-only model (H1 not supported).",
+    "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
+    "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
+    "Occlusion uses grey blocks the model never saw in training; maps are nearly flat for very confident predictions.",
+]
+
+
+def dev_status(image_id: str):
+    """Fold membership if the image is in the development pool (train + validation); None otherwise."""
+    folds = pd.read_csv(ROOT / "data" / "processed" / "HAM10000" / "cv_folds.csv", usecols=["image_id", "fold"])
+    row = folds[folds["image_id"] == image_id]
+    return None if row.empty else int(row["fold"].iloc[0])
+
+
+def figure(rgb, eig, occ, phi, title, target):
+    font = ImageFont.load_default(size=12)
+    pos = np.clip(occ, 0, None)
+    panels = [rgb, overlay(rgb, eig), overlay(rgb, pos / (pos.max() + 1e-12))]
+    canvas = Image.new("RGB", (3 * 234 + 300, 300), "white")
+    d = ImageDraw.Draw(canvas)
+    d.text((4, 4), title, fill="black", font=font)
+    for j, (p, lab) in enumerate(zip(panels, ("image (224 crop)", "EigenCAM (class-agnostic)", f"occlusion for p({target})"))):
+        canvas.paste(Image.fromarray(p), (j * 234, 30))
+        d.text((j * 234 + 4, 258), lab, fill="black", font=font)
+    x0, mid, vmax = 3 * 234 + 10, 3 * 234 + 150, max(abs(v) for v in phi.values()) or 1.0
+    d.text((x0, 30), f"Shapley values for p({target})", fill="black", font=font)
+    for i, (k, v) in enumerate(phi.items()):
+        y = 60 + 45 * i
+        x1 = mid + 120 * v / vmax
+        d.rectangle([min(mid, x1), y, max(mid, x1), y + 22], fill=(214, 39, 40) if v > 0 else (31, 119, 180))
+        d.text((x0, y + 4), k, fill="black", font=font)
+        d.text((x0 + 40, y + 24), f"{v:+.3f}", fill="black", font=font)
+    return canvas
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--image", type=Path, required=True)
+    ap.add_argument("--age", default="")
+    ap.add_argument("--sex", default="", help="male / female / unknown / empty for missing")
+    ap.add_argument("--site", default="", help="HAM10000 localization, e.g. back, face, lower extremity; empty for missing")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--keep-unknown", action="store_true", help='do not recode "unknown" sex/site as missing')
+    ap.add_argument("--ensemble", type=Path, default=ENSEMBLE)
+    a = ap.parse_args(argv)
+    if a.out.exists():
+        sys.exit(f"{a.out} exists; refusing to overwrite.")
+    ens = Ensemble(a.ensemble)
+    torch.set_num_threads(int(ens.manifest["environment"]["torch_threads"]))
+    meta, notes = prepare_metadata(a.age, a.sex, a.site, a.keep_unknown)
+    known_sites = {c.replace("_", " ") for c in ens.clinical[0].localization_categories_ if not c.startswith("__")}
+    if meta["localization"].iloc[0] is not None and meta["localization"].iloc[0] not in known_sites:
+        notes.append(f'site "{meta["localization"].iloc[0]}" was not seen in training: it is encoded as unseen (flag 0)')
+    proc, dino = load_dinov2()
+    img = Image.open(a.image).convert("RGB")
+    px = proc(images=[img], return_tensors="pt")["pixel_values"][0]
+    tokens = dino_tokens(dino, torch.stack([px] + [occlude(px, [b]) for b in range(GRID * GRID)]))  # same batching as P6
+    r = explain_case(ens, tokens[0, 0], tokens[1:, 0], tokens[0, 1:], meta)
+    target = CLASSES[r["predicted_index"]]
+    image_id = a.image.stem
+    fold = dev_status(image_id)
+    check = None
+    if fold is not None:
+        notes.append(f"{image_id} is a development image (fold {fold}): 9 of the 15 members trained on it, 3 used it "
+                     "for early stopping and 3 held it out, so this is NOT an out-of-sample prediction.")
+        saved = pd.read_csv(ROOT / "runs" / "p3_fusion" / "attention" / "predictions.csv")
+        row = saved[(saved.seed == 0) & (saved.image_id == image_id)]
+        if not row.empty:
+            got = r["member_probabilities"][f"fold{fold}_seed0"]
+            check = float(np.abs(got - row[[f"p_{c}" for c in CLASSES]].to_numpy()[0]).max())
+            notes.append(f"Consistency check: the out-of-fold seed-0 member reproduces its saved P3 probabilities "
+                         f"(maximum difference {check:.2e}; exact only if the metadata entered match the record).")
+    a.out.mkdir(parents=True)
+    rgb = (np.clip(px.permute(1, 2, 0).numpy() * np.array([0.229, 0.224, 0.225]) + np.array([0.485, 0.456, 0.406]), 0, 1) * 255).astype(np.uint8)
+    phi = {k: float(v) for k, v in r["shapley_predicted_class"].items()}
+    figure(rgb, r["eigencam"], r["occlusion_map"], phi, f"{image_id}: predicted {target} ({r['probabilities'][r['predicted_index']]:.2f})",
+           target).save(a.out / "figure.png")
+    order = np.argsort(-r["probabilities"])
+    report = {"image": str(a.image), "metadata_used": {"age": meta["age"].iloc[0], "sex": meta["sex"].iloc[0], "site": meta["localization"].iloc[0]},
+              "metadata_entered": {"age": a.age, "sex": a.sex, "site": a.site},
+              "prediction": target, "probabilities": {CLASSES[i]: float(r["probabilities"][i]) for i in order},
+              "member_sd": {CLASSES[i]: float(r["member_sd"][i]) for i in order},
+              "shapley_predicted_class": phi, "shapley_baseline_predicted_class": float(r["shapley_baseline"][r["predicted_index"]]),
+              "shapley_efficiency_gap": r["efficiency_gap"], "notes": notes, "caveats": CAVEATS,
+              "development_consistency_check_max_abs_diff": check, "ensemble_manifest_commit": ens.manifest["environment"]["git_commit"]}
+    (a.out / "report.json").write_text(json.dumps(report, indent=2, default=float), encoding="utf-8")
+    lines = [f"# Diagnosis report (research prototype): {image_id}", "",
+             f"**Predicted class: {target}** ({NAMES[target]}), probability {r['probabilities'][r['predicted_index']]:.3f} "
+             f"(mean of 15 models; SD across models {r['member_sd'][r['predicted_index']]:.3f}).", "",
+             "| Class | Probability |", "|---|---|"]
+    lines += [f"| {CLASSES[i]} ({NAMES[CLASSES[i]]}) | {r['probabilities'][i]:.3f} |" for i in order]
+    shown = {k: ("missing" if v is None or (isinstance(v, float) and np.isnan(v)) else v) for k, v in report["metadata_used"].items()}
+    lines += ["", f"**Metadata used:** age {shown['age']}, sex {shown['sex']}, site {shown['site']}.", "",
+              f"**What moved p({target})** (exact grouped Shapley values; they sum to the probability minus the "
+              f"background average {report['shapley_baseline_predicted_class']:.3f}):", ""]
+    lines += [f"- {k}: {v:+.3f}" for k, v in phi.items()]
+    lines += ["", "![explanations](figure.png)", "",
+              "The figure shows the 224 x 224 crop the model sees, EigenCAM (class-agnostic) and the occlusion map "
+              f"(blocks whose greying-out lowers p({target}) most are hottest).", ""]
+    if notes:
+        lines += ["**Notes**", ""] + [f"- {n}" for n in notes] + [""]
+    lines += ["**Caveats**", ""] + [f"- {c}" for c in CAVEATS]
+    (a.out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines[:3]))
+    print("Report written to", a.out)
+
+
+if __name__ == "__main__":
+    main()

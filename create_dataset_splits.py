@@ -13,6 +13,11 @@ from sklearn.model_selection import StratifiedGroupKFold
 ROOT = Path(__file__).resolve().parent
 
 DATA_DIR = ROOT / "data" / "raw" / "HAM10000"
+
+# Guard (added 2026-11-29): the outputs below are committed and authoritative; refuse to overwrite them.
+import sys
+if (ROOT / "data" / "processed" / "HAM10000" / "splits.csv").exists() and "--force" not in sys.argv:
+    sys.exit("data/processed/HAM10000/splits.csv (the authoritative split) exists and is committed; refusing to overwrite (pass --force only to rebuild deliberately).")
 IMAGE_DIR = DATA_DIR / "images"
 METADATA_CANDIDATES = [
     DATA_DIR / "HAM10000_metadata.csv",

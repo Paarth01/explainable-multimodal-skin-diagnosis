@@ -1,0 +1,72 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from sklearn.preprocessing import StandardScaler
+
+from src.explain.diagnose import explain_case, groups_for, prepare_metadata
+from src.models.ensemble import Ensemble, save_ensemble
+from src.models.fusion import FusionNet
+from src.preprocessing.clinical_preprocessor import ClinicalPreprocessor
+from src.training.trainer import predict_proba
+
+META = pd.DataFrame({"age": [30.0, 45.0, np.nan, 60.0, 0.0, 75.0],
+                     "sex": ["male", "female", "unknown", "male", "female", "male"],
+                     "localization": ["back", "face", "trunk", "unknown", "back", "face"]})
+
+
+def tiny_ensemble(tmp: Path) -> Ensemble:
+    rng = np.random.default_rng(0)
+    folds, members, backgrounds = {}, {}, {}
+    for k in (0, 1):
+        x = rng.normal(size=(8, 4)).astype(np.float32)
+        scaler, clinical = StandardScaler().fit(x), ClinicalPreprocessor().fit(META)
+        names = clinical.get_feature_names_out()
+        folds[k] = {"scaler": scaler, "clinical": clinical, "age_fill": 0.0}
+        for s in (0, 1):
+            torch.manual_seed(10 * k + s)
+            members[(k, s)] = FusionNet(names, "attention", d=8, heads=2, img_dim=4).eval()
+        backgrounds[k] = {"image_id": np.array([f"b{i}" for i in range(6)]),
+                          "x_img": scaler.transform(x[:6]).astype(np.float32),
+                          "x_clin": clinical.transform(META).to_numpy(np.float32)}
+    config = {"mode": "attention", "reliability_mask": False, "mask_p": 0.0, "clinical_off": False, "d": 8, "heads": 2,
+              "img_dim": 4, "clin_names": names, "classes": list("abcdefg")}
+    save_ensemble(tmp / "ens", config, folds, members, backgrounds, {"environment": {"torch_threads": 1, "git_commit": "x"}})
+    return Ensemble(tmp / "ens")
+
+
+class TestMetadata(unittest.TestCase):
+    def test_unknown_is_recoded_as_missing_unless_kept(self):
+        m, notes = prepare_metadata("50", "Unknown", "unknown")
+        self.assertIsNone(m["sex"].iloc[0])
+        self.assertIsNone(m["localization"].iloc[0])
+        self.assertEqual(len(notes), 2)
+        m, _ = prepare_metadata("", "unknown", "back", keep_unknown=True)
+        self.assertEqual(m["sex"].iloc[0], "unknown")
+        self.assertTrue(np.isnan(m["age"].iloc[0]))
+
+
+class TestExplainCase(unittest.TestCase):
+    def test_ensemble_probabilities_shapley_efficiency_and_occlusion(self):
+        rng = np.random.default_rng(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            ens = tiny_ensemble(Path(tmp))
+            meta, _ = prepare_metadata(40, "male", "back")
+            cls = rng.normal(size=4).astype(np.float32)
+            occl = rng.normal(size=(64, 4)).astype(np.float32)
+            r = explain_case(ens, cls, occl, rng.normal(size=(256, 4)), meta)
+            members = [predict_proba(m, ens.member_inputs(k, cls[None], meta))[0] for (k, _), m in ens.members.items()]
+            np.testing.assert_allclose(r["probabilities"], np.mean(members, axis=0), atol=1e-12)
+            self.assertLess(r["efficiency_gap"], 1e-6)  # sum of Shapley values = p - background average (float32 batch noise)
+            t = r["predicted_index"]
+            p_occ = ens.predict_proba(occl, pd.concat([meta] * 64, ignore_index=True))[:, t]
+            np.testing.assert_allclose(r["occlusion_map"].ravel(), r["probabilities"][t] - p_occ, atol=1e-12)
+            self.assertEqual(r["eigencam"].shape, (16, 16))
+            self.assertEqual(sorted(c for g in groups_for(ens.clin_names) for c in g), list(range(len(ens.clin_names))))
+
+
+if __name__ == "__main__":
+    unittest.main()

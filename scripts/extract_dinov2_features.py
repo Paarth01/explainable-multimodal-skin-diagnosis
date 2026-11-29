@@ -9,6 +9,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.feature_extraction.dinov2_extractor import (
     DEFAULT_MODEL_ID,
+    DEFAULT_REVISION,
     extract_partition,
     load_dinov2,
 )
@@ -25,10 +26,15 @@ def main():
     parser.add_argument("--partitions", nargs="+",
                         choices=["train", "validation", "test"],
                         default=["train", "validation", "test"])
+    parser.add_argument("--revision", default=DEFAULT_REVISION, help="pinned model revision (provenance.md)")
+    parser.add_argument("--force", action="store_true", help="allow overwriting existing embeddings")
     args = parser.parse_args()
+    existing = [p for p in (Path(args.output_dir) / f"dinov2_{s}_embeddings.npy" for s in args.partitions) if p.exists()]
+    if existing and not args.force:  # guard added 2026-11-29: the cached embeddings must not be regenerated
+        raise SystemExit(f"{[str(p) for p in existing]} exist; refusing to overwrite (pass --force only to rebuild deliberately).")
 
     print(f"Loading {args.model_id} on CPU...")
-    processor, model = load_dinov2(args.model_id, device="cpu")
+    processor, model = load_dinov2(args.model_id, device="cpu", revision=args.revision)
 
     for partition in args.partitions:
         manifest_csv = Path(args.manifest_dir) / f"image_manifest_{partition}.csv"
