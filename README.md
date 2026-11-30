@@ -37,7 +37,7 @@ These are selected arms; all 12 are in docs/results.md (P5). Differences between
 | Objective 6: proposed system vs ResNet-50 / EfficientNet-B0 | **Partly supported.** In development CV it was an improvement over both baselines. On test it was an improvement over ResNet-50, but inconclusive against EfficientNet-B0 (balanced accuracy +0.049 [−0.004, +0.105], Holm p = 0.067; macro-F1 +0.065, Holm p = 0.014). The gain comes mainly from the DINOv2 backbone, not from fusion. |
 | H2: reliability conditioning helps beyond masking augmentation | **Not confirmed** (inconclusive in all three metadata states). On test, under "unknown", balanced accuracy favoured the reliability mask (+0.029, Holm p = 0.013), but macro-F1 did not (−0.009). |
 | Ablation (Objective 6; the metadata-only comparison is post-hoc): image-only, metadata-only and fused, with the same backbone and recipe | **Done.** Metadata alone is weak (test balanced accuracy 0.338). Every DINOv2 image-based model tested is far above it (development CV +0.32 to +0.34, post-hoc), and fusion adds no shown gain over image-only (H1). |
-| Robustness (descriptive) | In a synthetic stress test with every field set to "unknown", fusion models without reliability masking lose melanoma recall (test, concatenation: 0.62 → 0.27). Reliability masking avoids this state-specific drop by construction, but at a melanoma-recall cost: attention_relmask has 0.55 when metadata are lost, against 0.60 for image-only (the CIs overlap). Exclude "unknown" fields or recode them as missing before inference. |
+| Robustness (descriptive) | In a synthetic stress test with every field set to "unknown", fusion models without reliability masking lose melanoma recall (test, concatenation: 0.62 → 0.27). Reliability masking avoids this state-specific drop by construction, but at a melanoma-recall cost: attention_relmask has 0.55 when metadata are lost, against 0.60 for image-only (the CIs overlap). Exclude "unknown" fields or recode them as missing before inference. For the proposed model, trained without masking augmentation, recoding on the naturally incomplete development records also lowered accuracy and bkl recall, to slightly below image-only on average (results.md, P8 addendum). |
 | Explainability (Objective 5; development data) | See below. |
 
 **Explainability findings** (Objective 5; development data):
@@ -60,10 +60,13 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 - melanoma precision/recall/F1 on test for every main model;
 - per-class precision/recall/F1 for the proposed model and the three image-only baselines (DINOv2, ResNet-50, EfficientNet-B0), in CV and on test (all arms in `runs/p8_supplementary/results.json`);
 - test macro-F1 and accuracy with all metadata missing;
-- confusion matrices;
+- confusion matrices, and a forest plot of the 16 pre-registered decisions of P3, P3b, P4 and P5 (`runs/report_figures/`);
 - performance by acquisition source;
 - melanoma sensitivity at fixed specificity;
-- case studies that combine image and metadata explanations.
+- case studies that combine image and metadata explanations;
+- the prototype's recoding of "unknown" on natural records, and melanomas imaged in two sources (P8 addendum).
+
+docs/results.md opens with a summary of every synopsis objective and an index of figures and tables.
 
 ## How the study was run
 
@@ -149,7 +152,7 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 
 The split CSVs, CV folds, clinical features and cached image features are committed. **Do not regenerate them.** A different library version could produce a different split, and every result depends on these exact files (hashes in [docs/provenance.md](docs/provenance.md)).
 
-The raw images are needed only to re-extract features or to run the image explanations (P6):
+The raw images are needed only to re-extract features, to run the image explanations (P6) or to run the single-case prototype on a dataset image:
 1. Download HAM10000 (Harvard Dataverse or the Kaggle mirror).
 2. Put the JPEGs in `data/raw/HAM10000/images/`.
 3. Run:
@@ -159,6 +162,7 @@ The raw images are needed only to re-extract features or to run the image explan
    ```
 
    It fails on any SHA-256 mismatch, so a successful run proves the images are identical to the ones used. It builds the manifests in a temporary folder and compares them with the committed ones: identical files are left as they are, and any difference stops the run without replacing anything.
+   Run it from the project root on Windows with the default arguments: the committed manifests were written on Windows (CRLF line endings, and Windows-style relative paths in `image_validation_manifest.json`), so a run with other paths or on another operating system reports a difference even for identical images.
 
 ## Running the tests
 
@@ -172,7 +176,8 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 - To re-run a phase that has an `--out-dir` option, pass a new folder.
 - `run_xai.py`, `run_age0_sensitivity.py`, `run_p8_supplementary.py` and `save_attention_ensemble.py` take no options. Call their `main(out=Path(...))` from Python with a new folder, or move the existing output aside.
   - `save_attention_ensemble.py` also refuses if an `artifacts/attention_ensemble.unverified` folder exists.
-- `p6_posthoc.py` reads `runs/p6_xai` and writes `runs/p6_posthoc` (both hard-coded), so move `runs/p6_posthoc` aside to re-run it.
+- `p6_posthoc.py` reads `runs/p6_xai` and writes `runs/p6_posthoc` (both hard-coded), so move `runs/p6_posthoc` aside to re-run it. `run_p8_addendum.py` (`runs/p8_addendum`) and `make_report_figures.py` (`runs/report_figures`) work the same way.
+- The data-writing scripts in the project root (`create_dataset_splits.py`, `verify_ham10000.py`, `analyze_clinical_metadata.py`) do their work at import time, so run them only as scripts, never import them. They refuse to overwrite their committed outputs, as `tests/test_guards.py` checks.
 
 | Phase | Command | What it does |
 |---|---|---|
@@ -185,6 +190,8 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 | P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
 | P7 | `python scripts/run_age0_sensitivity.py` | Sensitivity of the H1 decisions to treating age 0 as missing (about 20 min; development data only) |
 | P8 | `python scripts/run_p8_supplementary.py` | Post-hoc descriptive analyses: unreported metrics, per-source results, melanoma sensitivity at fixed specificity, case studies, figures, data-card statistics (seconds; trains nothing) |
+| P8 addendum | `python scripts/run_p8_addendum.py` | The prototype's recoding on the naturally incomplete development records (out-of-fold, using the saved ensemble), and melanoma lesions imaged in two sources (seconds) |
+| Figures | `python scripts/make_report_figures.py` | Forest plot of the 16 pre-registered decisions of P3, P3b, P4 and P5, from the committed records |
 | Ensemble | `python scripts/save_attention_ensemble.py` | Rebuilds the 15 attention members, checks them bit for bit against P3, and saves `artifacts/attention_ensemble/` (about 7 min) |
 
 DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 h on CPU. The cached features must be kept, not regenerated.
@@ -207,6 +214,7 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 - **"Unknown" values.** Sex or site recorded as "unknown" is recoded as missing by default, because of the P4–P6 finding; `--keep-unknown` disables this.
   - The proposed model was trained without masking augmentation, so it never saw a missing sex or site in training (clinical_feature_contract.md).
   - The recoding was not evaluated on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 (results.md, P8 §C).
+  - On the 196 development records with sex or site recorded "unknown" (out-of-fold, P8 addendum), the recoding removed the "unknown ⇒ nv" lean, but it also lowered accuracy and bkl recall relative to the recorded metadata (in every seed), to slightly below the image-only model on average (accuracy by about 4 of 196 images, bkl by about 1 of 18), and it raised melanoma calls on non-melanomas. Neither setting is clearly better; `--keep-unknown` remains available.
 - **Development images.** If the image is a development image (recognised from its embedding), the report says so: 9 of the 15 members trained on it. It also checks that the held-out seed-0 member reproduces its saved P3 prediction.
 - **Demos.** `runs/prototype_demo/` holds three development-image reports, including one melanoma recorded with site "unknown", with and without recoding.
   - Most members trained on these images, so the demo predictions are in-sample and optimistic.

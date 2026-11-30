@@ -116,7 +116,8 @@ The integrity gates in P5 and P6 rely on this. Each retrains its members and sto
 
 - **Metrics:**
   - primary: balanced accuracy and macro-F1;
-  - descriptive: macro AUROC, per-class recall, accuracy, ECE.
+  - descriptive: macro AUROC, per-class recall, accuracy, ECE;
+  - reported post-hoc in P8: macro precision, weighted F1, Brier score, log loss, per-class precision/recall/F1, confusion matrices, melanoma sensitivity at fixed specificity. All are new in development CV; on test, the ensemble Brier score and the confusion matrices were pre-specified P5 outputs, first reported in P8.
 
   Accuracy is never a headline metric, because nv is 67% of the data.
 - **Cross-validation comparisons:**
@@ -193,6 +194,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 - **Checks.**
   - Development images are recognised by matching the CLS embedding to the cache.
   - For these, the held-out member is checked against its saved P3 prediction using the recorded metadata, with the P6 tolerances.
+- **The default recoding**, evaluated out-of-fold on the natural development records (results.md, P8 addendum), removes the "unknown ⇒ nv" lean but lowers accuracy and bkl recall relative to the recorded metadata (on average also slightly below image-only).
 
 ## 10. Reproducibility and integrity safeguards
 
@@ -204,7 +206,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
   - the torch thread count;
   - the fold-file hash.
 
-  The P5 runner also refuses to start unless the whole tree is clean. `runs/p6_posthoc/results.json` has no environment record.
+  The same record is in P7's `sensitivity.json`, P8's and the P8 addendum's `results.json`, and `runs/report_figures/forest_preregistered.json`. The P5 runner also refuses to start unless the whole tree is clean. `runs/p6_posthoc/results.json` has no environment record.
 - **Overwrite protection.**
   - The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite, so earlier results stay as they were.
   - The fold file is write-once: `scripts/make_cv_folds.py` either confirms that the file is identical or refuses to write.
@@ -215,6 +217,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
     - `prepare_images.py` replaces committed manifests only with byte-identical ones.
 
     The split must still never be regenerated: with today's scikit-learn the split script produces a different split.
+  - `tests/test_guards.py` runs copies of seven guarded writers (the five `--force` scripts, the DINOv2 extractor and the CNN feature extractor) in temporary folders, each with a fake existing output, and checks that every one refuses and changes nothing. `prepare_images.py`, `make_cv_folds.py` and the phase runners are not covered by it.
 - **Process.**
   - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
   - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.

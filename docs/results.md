@@ -29,6 +29,29 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | Expected Outcome 4: case studies | Done | 7 case figures combining image explanations with grouped Shapley values | P8 §G |
 | Expected Outcome 5: a definitive yes/no on fusion | The answer is "not shown"; equivalence within ±0.02 was not established either | — | P5 "Final status" |
 | Age 0 treated as missing (pre-registered sensitivity analysis) | All 3 H1 decisions unchanged (weak evidence: all were already inconclusive) | — | P7 |
+| The prototype's default recoding of "unknown" (post-hoc) | Removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural records | Out-of-fold, development only | P8 addendum |
+
+## Figures and tables index
+
+**Figures** (all PNG, rendered with Pillow; the forest plot and the P8 figures from committed records, the P6 overlays and the prototype demos from the raw images when those scripts ran):
+- `runs/report_figures/forest_preregistered.png`: the 16 pre-registered decisions of P3, P3b, P4 (development CV) and P5 (test), with 95% CIs and the ±0.02 band; values in `forest_preregistered.json`. Each point is the first model minus the second (positive favours the first), and "attention" is the DINOv2 attention-fusion model in every row. The 3 P7 re-decisions (all unchanged) are not plotted.
+- `runs/p8_supplementary/figures/`: 20 report figures (P8 §H): confusion matrices, learning curves, Shapley shares by class, P4 degradation curves and the 7 case studies.
+- `runs/p6_xai/figures/`: 7 explanation overlays (P6 §3).
+- `runs/prototype_demo/*/figure.png`: the 3 prototype demo reports.
+
+**Main tables, by section:**
+
+| Topic | Section |
+|---|---|
+| Baselines (development CV) | P2 |
+| 11 fusion arms; H1 decisions; attention diagnostics | P3 |
+| Backbone × fusion; Objective 6 decisions; per-class recall | P3b |
+| Metadata degradation curves; H2 decisions; per-class recall at 100% | P4 |
+| Test: decisions (families A–C), per-arm results, degradation, secondary contrasts | P5 |
+| Shapley shares; the "unknown" code; image-explanation checks | P6 §1–3 |
+| Age 0 as missing | P7 |
+| Accuracy, precision, per-class P/R/F1 (including against the baselines), metadata-only, stored test metrics, per-source results, melanoma sensitivity at fixed specificity, natural records, case studies | P8 §A–G |
+| The prototype's recoding on natural records; melanomas imaged in two sources | P8 addendum |
 
 ## Protocol (applies to every experiment)
 
@@ -223,6 +246,7 @@ Macro AUROC is descriptive only and not part of the decision rule:
    - Macro AUROC is also higher (descriptive: +0.008 [+0.002, +0.014]).
    - After Holm correction neither primary metric is significant, and the CIs are too wide to show equivalence.
    - Summary: consistent with a small metadata benefit of about 2 points that this design cannot confirm. The likely main reason is that 5 folds give df = 4, and the corrected t-test is deliberately conservative.
+   - Later evidence: on the held-out test the member-level lean was only +0.005 balanced accuracy and +0.007 macro-F1 (P5, "What the test shows", item 1), and under the P7 age-0 variant (development CV) it was +0.014 [−0.006, +0.033] balanced accuracy and +0.023 [−0.011, +0.056] macro-F1.
 3. **Other secondary contrasts** (exploratory, uncorrected):
    - **Metadata within the attention architecture.** attention − attention_noclin: +0.012 balanced accuracy [−0.014, +0.038] and +0.022 macro-F1 [−0.005, +0.049]; macro-F1 is positive in all 5 folds.
    - **The attention architecture without metadata is no better, and is descriptively worse on ranking.** attention_noclin − fusion_image:
@@ -236,7 +260,7 @@ Macro AUROC is descriptive only and not part of the decision rule:
 5. **The reliability mask shows no detectable clean-data effect, but the evidence is weak.**
    - attention_relmask − attention_maskaug: +0.005 balanced accuracy [−0.038, +0.048]. This CI is too wide to be informative.
    - gated_relmask − gated_maskaug: −0.007 balanced accuracy [−0.033, +0.019] and −0.012 macro-F1 [−0.027, +0.003]. Macro-F1 is lower in all 5 folds, but not significantly (uncorrected p = 0.09).
-   - The clean-data cost anticipated in amendment item 8 can be neither confirmed nor excluded. Only about 2.5% of development rows (203 of 8,005) have an unknown field, which bounds any such cost.
+   - The clean-data cost anticipated in amendment item 8 can be neither confirmed nor excluded. Only about 2.5% of development rows (203 of 8,005) have age missing or sex/site recorded "unknown", which bounds any such cost.
    - Whether the mask helps when metadata is missing is the P4 question.
 6. **Image arm consistency.** FusionNet's image-only arm shows no detectable difference from the P2 image_mlp: +0.003 balanced accuracy [−0.019, +0.025] and −0.006 macro-F1 [−0.028, +0.015]. Equivalence within ±0.02 is not shown. The check does show that the smaller FusionNet image arm is not visibly handicapped relative to the P2 reference.
 7. **Metadata alone** reaches balanced accuracy 0.301 (FusionNet), against 0.320 for P2 logistic regression.
@@ -446,7 +470,7 @@ Pooled out-of-fold results, seed 0, with lesion-grouped 95% CI:
    - *Concatenation versus image-only.*
      - Balanced accuracy: +0.021 (DINOv2), +0.012 (ResNet-50), +0.025 (EfficientNet-B0), positive in 5, 4 and 5 of 5 folds. Only DINOv2's CI (not adjusted for multiplicity) just excludes 0 *(Fragile: not reproduced under retraining in P7; see P7 conclusion 4.)*: [+0.001, +0.041], p = 0.044, not significant after Holm in P3 (p = 0.13). The ResNet-50 [−0.030, +0.054] and EfficientNet-B0 [−0.015, +0.065] CIs include 0.
      - Macro AUROC improves on every backbone with the CI excluding 0: +0.008, +0.020 and +0.014, each positive in all 5 folds.
-     - The direction is consistent with a small metadata benefit through simple concatenation.
+     - The direction is consistent with a small metadata benefit through simple concatenation. On test, where only the DINOv2 concat arm was evaluated, the member-level lean was smaller (P5, "What the test shows", item 1).
    - *Attention versus image-only.* Inconsistent across backbones:
      - DINOv2: +0.007 (3/5 folds).
      - ResNet-50: −0.010 (1/5).
@@ -1163,6 +1187,8 @@ How firm these labels are:
 | EigenCAM | Delivered, labelled class-agnostic and backbone-level. Not shown to be faithful to the classifier (sign rule worse than random on insertion); no agreement with occlusion on average. |
 | Faithful class-specific method | Occlusion: passes the deletion and insertion checks (circularity caveat; non-neutral grey substrate). The randomisation pass shows only that the maps depend on the trained head. |
 | SHAP | Exact grouped Shapley values (all 16 coalitions; the quantity KernelSHAP estimates). Seed and background agreement is above a shuffle reference. The image dominates. The unknown-code effect is quantified. |
+| Case studies (Expected Outcome 4) | Delivered later, in P8 §G: 7 case figures that combine the image explanations with that image's grouped Shapley values and metadata. |
+| Comparing image and metadata explanations | The synopsis's Problem Statement notes that a pixel region and a metadata feature are not directly comparable. Here they are compared only through grouped Shapley values, which put the whole image and each metadata variable on one probability scale (a result that depends on the grouping and the background). Pixel maps are never ranked against metadata. |
 
 ## P7 — Sensitivity: age 0 treated as missing: pre-registered plan (written before the run)
 
@@ -1644,7 +1670,7 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 
 ### Planned items that were not run (register)
 
-| Planned item (2026-11-28 audit plan) | Status |
+| Planned or open item (2026-11-28 audit plan unless marked) | Status |
 |---|---|
 | Integrated Gradients | Not run. Occlusion was used as the class-specific method (P6). |
 | SHAP DeepExplainer | Replaced by exact grouped Shapley values (P6). All 16 coalitions are enumerated, so there is no coalition-sampling error, but the values still depend on the 50-row background sample (P6 §1). |
@@ -1655,6 +1681,8 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 | Fine-tuning, 518 px input | Not run (CPU only); see synopsis_errata.md C1 and C6. |
 | Matched-capacity fusion arms | Partly. attention_noclin is a same-capacity, no-metadata control for attention (P3); there is none for concat or gated. Listed as a limitation in README.md. |
 | Visual inspection of near-duplicate pairs | Not done; it is a team action. |
+| Per-feature degradation at 25 / 50 / 75% (E7) | Partly. P4 degraded age, sex and site jointly at 25 / 50 / 75 / 100% (12 conditions), and one field at a time only at 100% (7 conditions; 19 in all). |
+| The prototype's default recoding of "unknown" as missing (not in the audit plan; open item) | Not evaluated on test. Evaluated out-of-fold on the naturally incomplete development records in the P8 addendum (added 2026-11-30). |
 
 ## P8 addendum: plan (written 2026-11-30, before the run; post-hoc and descriptive)
 
@@ -1684,3 +1712,56 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 - A2 has 6 lesions. It can show whether the same lesion is recognised in one source and missed in the other, but not why.
 
 **Output.** `scripts/run_p8_addendum.py` writes `runs/p8_addendum/` (`results.json` with the environment record, and `predictions.csv`) and refuses to overwrite it.
+
+## P8 addendum: results (`runs/p8_addendum/`, code `e9779b1`)
+
+### Run record
+
+- One run at clean commit `e9779b1` (4 torch threads), with the plan committed before it (`a106573`). Development data only; nothing trained.
+- **Integrity gate passed.** All 15 members reproduce their saved P3 out-of-fold probabilities exactly (largest difference 0.0, over 24,015 member-image pairs).
+- **Departures from the plan:** none. Before the run, a reviewer found no defect; two reporting details were added (the predicted class of the seed mean in A2, and unrounded per-seed values).
+
+### A1. The prototype's recoding on naturally incomplete records (out-of-fold, mean over 3 seeds)
+
+196 development images have sex or site recorded "unknown": 167 nv, 18 bkl, 6 mel and 5 bcc. The unknown field is the site for 149, the sex for 10 and both for 37.
+
+| Condition | Accuracy | nv recall | bkl recall | mel correct (of 6) | bcc correct (of 5) |
+|---|---|---|---|---|---|
+| Attention, recorded metadata | 0.852 | 0.90 | 0.67 | 1.7 | 3.3 |
+| Attention, "unknown" recoded as missing (prototype default) | 0.759 | 0.78 | 0.59 | 3.3 | 4.0 |
+| DINOv2 image-only (reference) | 0.779 | 0.79 | 0.67 | 3.7 | 4.3 |
+
+- **What the recoding changes.** It changes the predicted class of 12% of these images (10%–14% by seed). On average p(nv) falls by 0.088 and the true-class probability by 0.076.
+- **Melanomas.** The counts are small and vary by seed: correct melanomas per seed are 2, 1, 2 (recorded), 5, 2, 3 (recoded) and 2, 5, 4 (image-only).
+
+**Reading.**
+- **The recoding removes the "unknown ⇒ nv" lean.** nv recall falls from 0.90 to 0.78, about the image-only level (0.79), and more of the 6 melanomas are classified correctly (3.3 against 1.7, mean over seeds).
+- **Against the recorded metadata, the costs hold in every seed:** correct predictions 150 / 141 / 155 against 170 / 163 / 168, and the mean true-class probability falls from 0.815 to 0.738.
+- **Against image-only, the differences are small.** bkl recall is lower (0.59 against 0.67; 10.7 against 12 of 18 images; lower in 2 of 3 seeds, equal in the third). Accuracy is lower on average (0.759 against 0.779, about 4 of 196 images), but only in 1 of 3 seeds (150 / 141 / 155 against 150 / 155 / 153). The mean true-class probability is the same (0.738 against 0.739).
+  - Equality is not expected: 159 of the 196 recoded records still carry age and the other recorded field (the 37 with both fields unknown also lack age, so after recoding they carry no metadata), and image-only is a separately trained network.
+  - The model never saw a missing sex or site in training, so the "missing" code reaches it through untrained weights (clinical_feature_contract.md). This may contribute, but was not tested.
+- **Neither setting is clearly better** on these records: the recorded "unknown" helps accuracy because the records are 85% nv, and the recoding helps the few melanomas at the cost of more melanoma calls on non-melanomas (32.7 per seed on average, against 12.7 with the recorded metadata and 26.7 for image-only; almost all of them nv). With 6 melanomas, nothing can be concluded about melanoma detection.
+
+### A2. Melanoma lesions imaged in both vidir_modern and vidir_molemax (P3 out-of-fold predictions)
+
+6 lesions, one vidir_molemax image each (6 of the 19 development vidir_molemax melanomas). "Recognised" means that mel is the predicted class of the mean over the 3 seeds.
+
+| Lesion (fold) | vidir_modern images recognised as mel: image-only / attention | vidir_molemax image: mean p(mel), image-only / attention | vidir_molemax image: predicted, image-only / attention |
+|---|---|---|---|
+| HAM_0000492 (1) | 2 of 2 / 2 of 2 | 0.00 / 0.00 | nv / nv |
+| HAM_0000871 (3) | 0 of 2 / 0 of 2 | 0.00 / 0.03 | vasc / nv |
+| HAM_0002534 (2) | 0 of 2 / 2 of 2 | 0.04 / 0.31 | nv / nv |
+| HAM_0003194 (2) | 0 of 1 / 0 of 1 | 0.27 / 0.08 | nv / nv |
+| HAM_0004979 (4) | 1 of 2 / 1 of 2 | 0.01 / 0.02 | nv / nv |
+| HAM_0005481 (0) | 2 of 2 / 2 of 2 | 0.04 / 0.15 | nv / nv |
+
+- **Every vidir_molemax image is missed** by both models (mean p(mel) at most 0.31). Across the 3 seeds, 1 of 18 image-only and 1 of 18 attention predictions for these images are mel.
+- **The same lesions are recognised in a vidir_modern image** in 3 of 6 lesions by image-only and 4 of 6 by attention.
+
+**Reading.** On the same lesions, the vidir_molemax image is missed where a vidir_modern image is often recognised. This is consistent with an acquisition difference between the two sources affecting the image model, and it does not involve metadata. It is not proof: there are only 6 lesions, and the images were not inspected for differences in timing, magnification or lesion appearance.
+
+### What can and cannot be concluded
+
+- The prototype's default recoding trades nv and bkl recall for less "unknown ⇒ nv" bias. It was evaluated out-of-fold on 196 development records only, and not on test.
+- The within-lesion comparison supports, but cannot establish, a source effect behind the vidir_molemax melanoma misses (P8 §D).
+- Both analyses are post-hoc and descriptive, and change no pre-registered conclusion.

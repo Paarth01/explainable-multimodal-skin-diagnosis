@@ -1,7 +1,7 @@
 """Research prototype: diagnose ONE dermoscopic image with age, sex and site, and write an explained report.
 
 Usage (PowerShell, from the project root):
-  python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out reports\\case_1
+  python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out runs\\my_case
 
 Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> the saved attention ensemble
 (artifacts/attention_ensemble, 15 members; mean probability) -> explanations (exact grouped Shapley values,

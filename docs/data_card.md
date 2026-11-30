@@ -1,6 +1,6 @@
 # Data card: HAM10000 as used in this project
 
-Most development-pool figures were computed by `scripts/run_p8_supplementary.py` (section I, `runs/p8_supplementary/results.json`). The vidir_modern 84% / 52% comparison was computed directly from the development CSVs during the documentation audit. The split facts come from [provenance.md](provenance.md).
+Most development-pool figures were computed by `scripts/run_p8_supplementary.py` (section I, `runs/p8_supplementary/results.json`). The vidir_modern 84% / 52% comparison was computed directly from the development CSVs during the documentation audit. The recording quirks were computed from the development CSVs (train.csv + validation.csv) and the git blob hashes of the two raw metadata files; the cross-source predictions come from results.md, P8 addendum A2. The split facts come from [provenance.md](provenance.md).
 
 ## Source and licence
 
@@ -65,6 +65,12 @@ Neither the source (`dataset`) nor the diagnosis type (`dx_type`) is ever a mode
   - Within vidir_modern, unknown-site records are 84% nv, against 52% for records with a recorded site. So the association reflects how that source recorded metadata, not only its class mix.
 - **Naturally incomplete records.** 203 development images have age missing or sex/site "unknown": 172 nv, 18 bkl, 8 mel and 5 bcc.
 - **Encoding.** See [clinical_feature_contract.md](clinical_feature_contract.md).
+
+## Recording quirks
+
+- **Duplicate metadata file.** `data/raw/HAM10000/HAM10000_metadata` and `HAM10000_metadata.csv` are both tracked and byte-identical (same SHA-256).
+- **One lesion with two sites.** Lesion HAM_0000871 (3 melanoma images) is recorded as chest twice and trunk once. It is the only development lesion whose site differs between its images; sex, age and diagnosis never differ within a lesion.
+- **Lesions imaged in two sources.** 6 melanoma lesions have images from both vidir_modern and vidir_molemax, one vidir_molemax image each (6 of the 19 vidir_molemax melanomas). Lesion-grouped folds keep each lesion's images together. All 6 vidir_molemax images are missed, while a vidir_modern image of the same lesion is recognised in 3 (image-only) or 4 (attention) of the 6 lesions (results.md, P8 addendum A2).
 
 ## Near-duplicate check (proxy)
 
