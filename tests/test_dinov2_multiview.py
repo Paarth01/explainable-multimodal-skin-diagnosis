@@ -20,7 +20,7 @@ def stub(images):
     for im in images:
         a = np.asarray(im, dtype=np.float32)
         base = np.concatenate([a.mean((0, 1)), a[0, 0]])
-        out.append(np.resize(base, DIM) + np.arange(DIM, dtype=np.float32) / DIM)
+        out.append(np.resize(base, DIM) + 1.0 + np.arange(DIM, dtype=np.float32) / DIM)  # never exactly zero
     return np.stack(out).astype(np.float32)
 
 
@@ -65,9 +65,12 @@ class TestMultiview(unittest.TestCase):
                     raise Interrupt()
                 return stub(images)
             with self.assertRaises(Interrupt):
-                extract_view("s256c224", "orig", rows, imgs, out, prog, flaky, {"s": 1}, batch_size=2)
+                extract_view("s256c224", "orig", rows, imgs, out, prog, flaky, {"s": 1}, batch_size=2, git_commit="c1")
             self.assertFalse(output_paths(out, "s256c224", "orig", "train")["features"].exists())
-            res = extract_view("s256c224", "orig", rows, imgs, out, prog, stub, {"s": 1}, batch_size=2)
+            with self.assertRaises(ValueError):  # different settings (e.g. changed code) cannot resume
+                extract_view("s256c224", "orig", rows, imgs, out, prog, stub, {"s": 2}, batch_size=2)
+            res = extract_view("s256c224", "orig", rows, imgs, out, prog, stub, {"s": 1}, batch_size=2, git_commit="c2")
+            self.assertEqual(res["train"]["git_commits"], ["c1", "c2"])  # every session's commit is recorded
             for part in ("train", "validation"):
                 self.assertEqual(res[part]["features_sha256"], full[part]["features_sha256"])
             self.assertEqual(list(prog.iterdir()), [])  # progress files removed when finished
@@ -80,8 +83,8 @@ class TestMultiview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_view("s256c224", "hflip", rows, imgs, out, prog, stub, {"s": 1})
             # the gate: exact reference passes; a perturbed one stops before anything is finalised
-            ref = {p: (np.load(output_paths(out, "s256c224", "orig", p)["features"])[:, :DIM // 2],
-                       rows[rows.partition == p].image_id.tolist()) for p in ("train", "validation")}
+            ref = {p: (np.load(output_paths(out, "s256c224", "orig", p)["features"])[::-1, :DIM // 2],
+                       rows[rows.partition == p].image_id.tolist()[::-1]) for p in ("train", "validation")}  # reversed: alignment is by id
             ok = extract_view("s256c224", "orig", rows, imgs, tmp / "g1", tmp / "gp1", stub, {"s": 1}, gate_reference=ref)
             self.assertEqual(ok["train"]["gate"]["max_abs_diff_cls"], 0.0)
             bad = {p: (r + 1e-3, i) for p, (r, i) in ref.items()}
@@ -109,6 +112,41 @@ class TestMultiview(unittest.TestCase):
         rows = dev_image_list(ROOT / "data" / "processed" / "HAM10000")  # train + validation manifests only
         self.assertEqual(len(rows), 8005)
         self.assertEqual(set(rows.partition), {"train", "validation"})
+
+
+    def test_lost_rows_are_caught_at_finalisation(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            imgs, rows = setup(tmp)
+            out, prog = tmp / "out", tmp / "prog"
+            calls = {"n": 0}
+
+            def flaky(images):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise Interrupt()
+                return stub(images)
+            with self.assertRaises(Interrupt):
+                extract_view("s256c224", "orig", rows, imgs, out, prog, flaky, {"s": 1}, batch_size=2)
+            partial = next(prog.glob("*_train_features.partial.npy"))
+            arr = np.lib.format.open_memmap(partial, mode="r+")
+            arr[0, :10] = 0.0  # a page lost in a crash reads back as zeros
+            arr.flush()
+            del arr
+            with self.assertRaises(ValueError):
+                extract_view("s256c224", "orig", rows, imgs, out, prog, stub, {"s": 1}, batch_size=2)
+            self.assertFalse(output_paths(out, "s256c224", "orig", "train")["features"].exists())
+
+    def test_image_file_must_match_id(self):
+        from src.feature_extraction import dinov2_multiview as mv
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "image_manifests").mkdir()
+            pd.DataFrame({"image_id": ["A"], "image_file": ["B.jpg"]}).to_csv(d / "image_manifests" / "image_manifest_train.csv", index=False)
+            pd.DataFrame({"image_id": ["C"], "image_file": ["C.jpg"]}).to_csv(d / "image_manifests" / "image_manifest_validation.csv", index=False)
+            pd.DataFrame({"image_id": ["A", "C"]}).to_csv(d / "cv_folds.csv", index=False)
+            with self.assertRaises(ValueError):
+                mv.dev_image_list(d)
 
 
 if __name__ == "__main__":

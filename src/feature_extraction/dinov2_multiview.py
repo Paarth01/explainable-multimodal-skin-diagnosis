@@ -94,6 +94,8 @@ def dev_image_list(data_dir: Path) -> pd.DataFrame:
     folds = pd.read_csv(data_dir / "cv_folds.csv", usecols=["image_id"]).astype({"image_id": str})
     if rows["image_id"].duplicated().any() or set(rows["image_id"]) != set(folds["image_id"]):
         raise ValueError("development image list does not equal the cv_folds.csv image IDs")
+    if not (rows["image_file"] == rows["image_id"] + ".jpg").all():
+        raise ValueError("an image_file does not match its image_id")
     return rows
 
 
@@ -120,11 +122,15 @@ def output_paths(out_dir: Path, unit: str, view: str, partition: str) -> dict:
 
 def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out_dir: Path, progress_dir: Path,
                  featurize: Callable[[list], np.ndarray], settings: dict, batch_size: int = 2,
-                 gate_reference: dict | None = None, log: Callable[[str], None] = print) -> dict:
+                 gate_reference: dict | None = None, log: Callable[[str], None] = print,
+                 git_commit: str | None = None) -> dict:
     """Extract one (unit, view) for both development partitions. Returns {partition: manifest dict}.
 
     gate_reference: {partition: (embeddings (N, 768), image_ids list)} - the committed CLS to reproduce (unit s256c224,
     view orig); any row with max |diff| > GATE_TOL stops the run before anything is finalised.
+    Resume is allowed when `settings` (which carry the code hashes, not the git commit) are unchanged; every session's
+    git commit is listed in the manifest. The finished array is re-checked (finite, no exact zeros, the gate over all
+    rows) before the output file is created.
     """
     if unit not in UNITS or view not in VIEWS:
         raise ValueError(f"unknown unit/view {unit}/{view}")
@@ -143,19 +149,25 @@ def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out
             result[partition] = m
             continue
         if paths["features"].exists() or paths["index"].exists():
-            raise ValueError(f"{paths['features']} or its index exists without a manifest; refusing to overwrite")
+            raise ValueError(
+                f"{paths['features']} or its index exists without a manifest (a run stopped while finalising). If "
+                f"{progress_dir / (paths['features'].stem + '.progress.json')} shows completed_rows equal to the partition "
+                "size, delete this features/index pair and rerun with the same code; do not move the progress files.")
         partial = progress_dir / f"{paths['features'].stem}.partial.npy"
         prog = progress_dir / f"{paths['features'].stem}.progress.json"
         n = len(ids)
         start = 0
         state = {"unit": unit, "view": view, "partition": partition, "ids_sha256": ids_sha256(ids),
-                 "settings": settings, "completed_rows": 0, "gate_max_abs_diff": 0.0, "seconds": 0.0}
+                 "settings": settings, "completed_rows": 0, "gate_max_abs_diff": 0.0, "seconds": 0.0,
+                 "git_commits": [git_commit]}
         if prog.exists() and partial.exists():
             old = json.loads(prog.read_text(encoding="utf-8"))
             if any(old.get(k) != state[k] for k in ("unit", "view", "partition", "ids_sha256", "settings")):
-                raise ValueError(f"{prog} does not match this run; move the progress files aside")
+                diff = [k for k in ("unit", "view", "partition", "ids_sha256", "settings") if old.get(k) != state[k]]
+                raise ValueError(f"{prog} does not match this run ({', '.join(diff)} differ); move the progress files aside")
             state.update(completed_rows=old["completed_rows"], gate_max_abs_diff=old["gate_max_abs_diff"],
-                         seconds=old["seconds"])
+                         seconds=old["seconds"],
+                         git_commits=old["git_commits"] + ([git_commit] if git_commit not in old["git_commits"] else []))
             start = int(state["completed_rows"])
             feats = np.lib.format.open_memmap(partial, mode="r+")
             if feats.shape != (n, DIM):
@@ -190,11 +202,21 @@ def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out
             state.update(completed_rows=e, seconds=base_seconds + elapsed)
             if e % 200 < batch_size or e == n:
                 rate = elapsed / done_here
-                log(f"[{unit}/{view}/{partition}] {e}/{n}  {rate:.3f} s/image  ETA {(n - e) * rate / 60:.1f} min"
+                later = int(rows["partition"].isin(DEV_PARTITIONS[DEV_PARTITIONS.index(partition) + 1:]).sum())
+                eta = (n - e + later) * rate
+                log(f"[{unit}/{view}/{partition}] {e}/{n}  {rate:.3f} s/image  this view done in {eta / 60:.0f} min "
+                    f"(~{time.strftime('%a %H:%M', time.localtime(time.time() + eta))})"
                     + (f"  gate max diff {state['gate_max_abs_diff']:.2e}" if ref is not None else ""))
             _atomic_json(prog, state)
         final = np.array(feats)  # read the finished partial into memory
         del feats
+        if not np.isfinite(final).all() or (final == 0).any():
+            raise ValueError(f"{partial}: non-finite or exact-zero values (data lost in a crash?); move "
+                             f"{partial.name} and {prog.name} aside and rerun this partition")
+        if ref is not None:  # the gate over every row of the array that is about to be written
+            state["gate_max_abs_diff"] = float(np.abs(final[:, :DIM // 2] - ref).max())
+            if state["gate_max_abs_diff"] > GATE_TOL:
+                raise RuntimeError(f"GATE FAILED on the finished array: {state['gate_max_abs_diff']:.3g}")
         buf = _npy_bytes(final)
         _exclusive_write(paths["features"], buf)
         index = pd.DataFrame({"row_index": np.arange(n), "image_id": ids})
@@ -206,7 +228,7 @@ def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out
                     "features_sha256": sha256(paths["features"]), "index_sha256": sha256(paths["index"]),
                     "gate": None if ref is None else {"reference": "committed dinov2_" + partition + "_embeddings.npy",
                                                       "max_abs_diff_cls": state["gate_max_abs_diff"], "tolerance": GATE_TOL},
-                    "extraction_seconds": round(state["seconds"], 1)}
+                    "git_commits": state["git_commits"], "extraction_seconds": round(state["seconds"], 1)}
         _exclusive_write(paths["manifest"], json.dumps(manifest, indent=1).encode("utf-8"))
         partial.unlink()
         prog.unlink()
@@ -231,16 +253,19 @@ def derive_view_mean(unit: str, views: tuple, out_dir: Path, name: str) -> dict:
         if len({m["ids_sha256"] for m in mans}) != 1:
             raise ValueError("views do not share the same image order")
         for s, m in zip(srcs, mans):
-            if sha256(s["features"]) != m["features_sha256"]:
-                raise ValueError(f"{s['features']} does not match its manifest")
+            if sha256(s["features"]) != m["features_sha256"] or sha256(s["index"]) != m["index_sha256"]:
+                raise ValueError(f"{s['features']} or its index does not match its manifest")
         mean = np.mean([np.load(s["features"]).astype(np.float64) for s in srcs], axis=0).astype(np.float32)
         paths = output_paths(out_dir, unit, name, partition)
         _exclusive_write(paths["features"], _npy_bytes(mean))
         _exclusive_write(paths["index"], srcs[0]["index"].read_bytes())
         manifest = {"unit": unit, "view": name, "partition": partition, "rows": int(mean.shape[0]), "dim": DIM,
-                    "derived_from": {v: m["features_sha256"] for v, m in zip(views, mans)},
+                    "layout": mans[0]["layout"], "view_definition": mans[0]["view_definition"],
+                    "derived_from": {v: {"features_sha256": m["features_sha256"], "index_sha256": m["index_sha256"],
+                                         "settings": m["settings"], "git_commits": m.get("git_commits")}
+                                     for v, m in zip(views, mans)},
                     "derivation": f"float64 mean over views {list(views)} in this order, cast to float32",
-                    "ids_sha256": mans[0]["ids_sha256"], "settings": mans[0]["settings"],
+                    "ids_sha256": mans[0]["ids_sha256"],
                     "features_sha256": sha256(paths["features"]), "index_sha256": sha256(paths["index"])}
         _exclusive_write(paths["manifest"], json.dumps(manifest, indent=1).encode("utf-8"))
         result[partition] = manifest
