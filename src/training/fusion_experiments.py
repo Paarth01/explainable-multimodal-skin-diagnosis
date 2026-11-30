@@ -50,26 +50,38 @@ def attention_summary(model: FusionNet, split) -> dict:
     }
 
 
-def fit_member(fd, seed: int, mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool):
+def fit_member(fd, seed: int, mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool,
+               recipe: dict | None = None):
     """Train one FusionNet on fold.train with early stopping on fold.inner; return (model, info).
 
-    This is the single training path for P3, P3b, P4 and the P5 test members.
+    This is the single training path for P3, P3b, P4, the P5 test members and P9. ``recipe`` (P9) overrides
+    RECIPE; the default (None) is exactly the P3 recipe.
     """
     def make():
         return FusionNet(fd.train.clin_names, mode, reliability_mask=reliability_mask, mask_p=mask_p,
                          age_fill=fd.age_fill, clinical_off=clinical_off, d=D, heads=HEADS,
                          img_dim=fd.train.x_img.shape[1])
     return train_classifier(make, (fd.train.x_img, fd.train.x_clin), fd.train.y,
-                            (fd.inner.x_img, fd.inner.x_clin), fd.inner.y, seed=seed, **RECIPE)
+                            (fd.inner.x_img, fd.inner.x_clin), fd.inner.y, seed=seed, **(RECIPE if recipe is None else recipe))
 
 
-def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool, extra=None):
+def fusion(mode: str, reliability_mask: bool, mask_p: float, clinical_off: bool, extra=None,
+           recipe: dict | None = None, inner_metrics: bool = False):
     """fit_predict for run_cv: train a FusionNet on fold.train, early-stop on fold.inner, predict fold.outer.
 
     ``extra(model, fd) -> dict`` (optional) adds evaluation-only results to the run info (P4).
+    ``recipe`` (P9) overrides RECIPE. ``inner_metrics`` (P9) records the inner-fold balanced accuracy and macro-F1
+    of the selected model (argmax, tau = 0) for candidate selection; inner scores are optimistic and are never
+    reported as performance.
     """
     def fit_predict(fd, seed):
-        model, info = fit_member(fd, seed, mode, reliability_mask, mask_p, clinical_off)
+        model, info = fit_member(fd, seed, mode, reliability_mask, mask_p, clinical_off, recipe=recipe)
+        if inner_metrics:
+            from sklearn.metrics import balanced_accuracy_score, f1_score
+            pred = predict_proba(model, (fd.inner.x_img, fd.inner.x_clin)).argmax(1)
+            info["inner_metrics"] = {"balanced_accuracy": float(balanced_accuracy_score(fd.inner.y, pred)),
+                                     "macro_f1": float(f1_score(fd.inner.y, pred, average="macro",
+                                                                labels=list(range(len(CLASSES))), zero_division=0))}
         info["parameters"] = count_parameters(model)
         info["age_fill"] = fd.age_fill
         if mode == "attention":
