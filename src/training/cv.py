@@ -127,12 +127,17 @@ def summarize(runs: list[dict], predictions: pd.DataFrame, n_boot: int = 1000) -
 
 
 def run_cv(name: str, fit_predict: Callable[[FoldData, int], tuple[np.ndarray, dict]],
-           fold_data: list[FoldData], seeds: list[int], out_dir: Path, config: dict) -> dict:
+           fold_data: list[FoldData], seeds: list[int], out_dir: Path, config: dict,
+           predictions_format: str = "csv") -> dict:
     """Run ``fit_predict`` on every (seed, outer fold) and save predictions and results.
 
     ``fit_predict(fold, seed)`` must train on ``fold.train``, select on
     ``fold.inner`` and return ``(probabilities for fold.outer, selection info)``.
+    ``predictions_format="npz"`` (P9) stores the outer-fold probabilities as float32 in a compressed
+    predictions.npz instead of the full-precision predictions.csv; the metrics are computed in memory either way.
     """
+    if predictions_format not in ("csv", "npz"):
+        raise ValueError(f"unknown predictions_format {predictions_format!r}")
     env = environment()
     runs, frames = [], []
     for seed in seeds:
@@ -154,7 +159,14 @@ def run_cv(name: str, fit_predict: Callable[[FoldData, int], tuple[np.ndarray, d
                "environment": env, "summary": summarize(runs, predictions), "runs": runs}
     target = Path(out_dir) / name
     target.mkdir(parents=True, exist_ok=True)
-    predictions.to_csv(target / "predictions.csv", index=False)  # full precision, so AUROC / log loss can be re-scored
+    if predictions_format == "csv":
+        predictions.to_csv(target / "predictions.csv", index=False)  # full precision, so AUROC / log loss can be re-scored
+    else:
+        text = lambda col: np.asarray(predictions[col].astype(str).tolist(), dtype=str)  # fixed-width, no pickle
+        np.savez_compressed(target / "predictions.npz", seed=predictions["seed"].to_numpy(np.int64),
+                            fold=predictions["fold"].to_numpy(np.int64), image_id=text("image_id"),
+                            lesion_id=text("lesion_id"), y_true=text("y_true"),
+                            proba=predictions[[f"p_{c}" for c in CLASSES]].to_numpy(np.float32))
     (target / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     return results
 
