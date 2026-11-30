@@ -212,6 +212,7 @@ Remaining before execution:
   5. Scoring from the lock: B = 5,000, 22 seconds.
   6. Every family produced a decision; 33 secondary rows and 12 per-arm reports were written.
 - **Numbers:** meaningless, because the validation images are inside the members' training data. They are not recorded and must not be interpreted.
+- **Console logs** (added 2026-11-30): `runs/console_logs/p5_dry_run.log` and `p5_dry_run2.log`. They print those meaningless numbers; read them only as the record of the gate and the stages above.
 
 ## Runner review record (§0 step 4)
 

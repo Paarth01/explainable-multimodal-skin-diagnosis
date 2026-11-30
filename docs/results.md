@@ -313,7 +313,7 @@ Not supported by this experiment.
 
 ### Run note
 
-The console log of the run (not stored under `runs/p3_fusion/`) contained one PyTorch `UserWarning` from `attention_contributions`: the output-projection bias norm was converted to a float while still requiring grad. It does not affect any value. It was fixed after these results in commit `3a7eff9`.
+The console log of the run (`runs/console_logs/p3_run.log`; not stored under `runs/p3_fusion/`) contained one PyTorch `UserWarning` from `attention_contributions`: the output-projection bias norm was converted to a float while still requiring grad. It does not affect any value. It was fixed after these results in commit `3a7eff9`.
 
 ## P3b — CNN backbones: pre-registered plan (written before any CNN result)
 
@@ -377,7 +377,7 @@ An adversarial review of the P3b code (3 lenses, each checked by a skeptic) foun
 
 ## P3b — CNN backbones: results (`runs/p3b_backbones/`, commit `c33ee96`)
 
-All 90 CNN runs (2 backbones × 3 arms × 5 folds × 3 seeds) ran at clean commit `c33ee96`, with no warnings. The DINOv2 arms are the P3 runs (commit `79d4aa3`). Every comparison checks that both sides used the same fold file. Development-pool CV only; the test split is untouched.
+All 90 CNN runs (2 backbones × 3 arms × 5 folds × 3 seeds) ran at clean commit `c33ee96`, with no warnings (console log: `runs/console_logs/p3b_run.log`). The DINOv2 arms are the P3 runs (commit `79d4aa3`). Every comparison checks that both sides used the same fold file. Development-pool CV only; the test split is untouched.
 
 **Scope:** all backbones are frozen feature extractors with the identical FusionNet head and recipe. These are not fine-tuned CNNs.
 
@@ -557,7 +557,7 @@ The primary family is **not** changed.
 
 ## P4 — Robustness: results (`runs/p4_robustness/`, commit `06e53c1`)
 
-All 120 runs (8 arms × 5 folds × 3 seeds) ran at clean commit `06e53c1`, with no warnings. **Every arm reproduces its P3 clean predictions exactly** (maximum probability difference 0.0 for all 8 arms). Each run was evaluated on 19 degradation conditions. Development-pool CV only; the test split is untouched. The image-only reference is P3 `fusion_image`: clean balanced accuracy 0.624, macro-F1 0.590.
+All 120 runs (8 arms × 5 folds × 3 seeds) ran at clean commit `06e53c1`, with no warnings (console log: `runs/console_logs/p4_run.log`). **Every arm reproduces its P3 clean predictions exactly** (maximum probability difference 0.0 for all 8 arms). Each run was evaluated on 19 degradation conditions. Development-pool CV only; the test split is untouched. The image-only reference is P3 `fusion_image`: clean balanced accuracy 0.624, macro-F1 0.590.
 
 ### Primary comparisons (H2; pre-registered rule; Holm across the 3 states within each metric)
 
@@ -1027,7 +1027,7 @@ Items 2–5 were added after these previews, so they are not blind. A structure-
 - **Integrity gate.** All 15 members reproduced their P3 out-of-fold probabilities bit for bit (maximum difference 0.0).
 - **Image path.** For all 49 images, the CLS recomputed from pixels equals the cached embedding (maximum difference 0.0), and the probabilities equal the saved P3 values (0.0).
 - **In-run checks.** All of them passed: for every Shapley chunk, all players present = f(x), and the values sum to f(x) − E_background f.
-- **Determinism.** Every smoke-run integrity and Shapley value recorded in the plan (seeds 0 and 1) is reproduced at the precision recorded there. The smoke outputs themselves were not kept. The plan's 7-image smoke values are not comparable, because they come from a different image sample.
+- **Determinism.** Every smoke-run integrity and Shapley value recorded in the plan (seeds 0 and 1) is reproduced at the precision recorded there. The smoke outputs themselves were not kept; their console logs were added later, on 2026-11-30 (`runs/console_logs/p6_smoke.log` and `p6_smoke2.log`). The plan's 7-image smoke values are not comparable, because they come from a different image sample.
 - **Post-hoc numbers.** Values marked *post-hoc* were requested by the write-up audit. They are not pre-registered. They come from `scripts/p6_posthoc.py`, which reads the committed P6 outputs, the P3 saved predictions (for each image's predicted class) and the development data (no test data). They are stored in `runs/p6_posthoc/results.json`.
 
 ### 1. What drives the prediction: exact grouped Shapley values

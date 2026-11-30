@@ -102,14 +102,14 @@ src/
 scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the ensemble saver, and data-preparation and extraction scripts
 tests/                         unit tests (python -m unittest)
 data/processed/HAM10000/       splits, CV folds, clinical features, cached image features (tracked)
-data/raw/HAM10000/             metadata CSVs (tracked); images/ is NOT tracked (2.7 GB)
-runs/                          every committed experiment record (results.json, predictions, comparisons)
+data/raw/HAM10000/             metadata CSV (tracked); images/ is NOT tracked (2.7 GB)
+runs/                          every committed experiment record (results.json, predictions, comparisons); console_logs/ holds the console output of P2–P4, the P5 dry runs and the P6 smoke runs
 artifacts/                     v1 baseline, the fitted clinical preprocessor, and the saved attention ensemble (prototype)
 reports/                       dataset-validation and clinical-metadata summaries from the root-level scripts
 docs/                          results, architecture, protocols, provenance, synopsis errata
 ```
 
-The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py`, `inspect_duplicates.py` (prints only) and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative.
+The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py` and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative.
 
 **Scripts that write committed files are guarded** (since 2026-11-29, after an accidental regeneration recorded in docs/provenance.md). They should still not be re-run except as described under Data.
 - **Refuse to overwrite unless `--force` is passed:**
@@ -137,7 +137,7 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 - On other hardware, set it before running (for example `$env:OMP_NUM_THREADS = "4"` in PowerShell), then check `torch_threads` in the new `results.json`.
 - A different CPU may still not reproduce bit for bit.
 
-**Setup notes elsewhere.** Use [docs/windows11_setup.md](docs/windows11_setup.md) only for PowerShell activation troubleshooting (§2). Its install, merge and extraction steps predate `requirements.lock` and must not be followed.
+**If PowerShell blocks activation**, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first; it applies to the current window only.
 
 **Pretrained weights** are needed for P6, for the single-case prototype (`scripts/diagnose.py`, which loads DINOv2 with `local_files_only=True`) and for feature re-extraction.
 - `run_xai.py` and `extract_cnn_features.py` load them with `local_files_only=True` at the revisions recorded in [docs/provenance.md](docs/provenance.md): `facebook/dinov2-base`, `microsoft/resnet-50` and `google/efficientnet-b0`. Download those exact revisions first, for example with `huggingface_hub.snapshot_download(repo_id, revision=...)`.

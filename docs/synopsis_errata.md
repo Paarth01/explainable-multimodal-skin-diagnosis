@@ -126,7 +126,7 @@ Use this framing in the final report's literature review, and check the status o
   - on close prior work, at the end of the Literature Review (see "Prior work and references to add");
   - a general note.
 - **Not marked in the copy:** C5 (covered by the A6 edits) and C11 (an addition).
-- **Regenerated after P8.** The copy was rebuilt on 2026-11-29 from the unchanged original, so its C8 and C10 changes, its B5 comment and its Conclusion text agree with this document. (The copy's Conclusion is a shortened version of the replacement text above, without the CIs of the differences or the macro-F1 clause.) The earlier, pre-P8 copy is kept in `deliverables/superseded_2026-11-29_pre-P8/`; do not use it.
+- **Regenerated after P8.** The copy was rebuilt on 2026-11-29 from the unchanged original, so its C8 and C10 changes, its B5 comment and its Conclusion text agree with this document. (The copy's Conclusion is a shortened version of the replacement text above, without the CIs of the differences or the macro-F1 clause.) The earlier, pre-P8 copy was deleted on 2026-11-30. The build tooling (edit specification and Word scripts) is in `deliverables/build/`.
 - **Interaction with D2.** The A7 edit no longer refers to Table I, so it stands whether or not the team adds the table.
 
 Accept or reject each change in Word (Review → Accept/Reject). The original file in Downloads is unchanged. The copy contains the team's names and enrollment numbers, so `deliverables/` is not committed to Git.
