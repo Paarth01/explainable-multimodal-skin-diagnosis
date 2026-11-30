@@ -1655,3 +1655,32 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 | Fine-tuning, 518 px input | Not run (CPU only); see synopsis_errata.md C1 and C6. |
 | Matched-capacity fusion arms | Partly. attention_noclin is a same-capacity, no-metadata control for attention (P3); there is none for concat or gated. Listed as a limitation in README.md. |
 | Visual inspection of near-duplicate pairs | Not done; it is a team action. |
+
+## P8 addendum: plan (written 2026-11-30, before the run; post-hoc and descriptive)
+
+**Why.** Two questions left open after P8:
+1. **The prototype's default recoding.** `scripts/diagnose.py` recodes sex or site recorded as "unknown" to missing by default (README.md, "Single-case prototype"). This was evaluated neither on test nor on the naturally incomplete development records. The proposed model was trained without masking augmentation, so its `__MISSING__` columns were never active in training (clinical_feature_contract.md). What the recoding does to its predictions is therefore an empirical question.
+2. **Source, within the same lesion.** Melanomas from vidir_molemax are almost all missed (P8 §D). While checking the data card, 6 development melanoma lesions were found with images from both vidir_modern and vidir_molemax. They allow a small comparison of the two sources on the same lesions. Their predictions had not been looked at when this plan was written.
+
+**Data.** Development pool only; the test set is not read. Nothing is trained.
+
+**A1. The recoding on natural records.**
+- **Records.** The development images with sex or site recorded "unknown". The 7 images with only age missing are not changed by the recoding and are left out.
+- **Model.** The saved attention ensemble (`artifacts/attention_ensemble/`). Each image is scored only by the 3 members of its own outer fold. Those members held the image out of training and of early stopping, so every prediction is out-of-fold.
+- **Integrity gate.** With the recorded metadata, every fold-k member must reproduce its saved P3 out-of-fold probabilities (`runs/p3_fusion/attention/predictions.csv`) exactly, for every image of fold k. If any member fails, the run stops and writes nothing.
+- **Conditions.** The recorded metadata, and the prototype's recoding (sex or site "unknown" becomes missing, as in `prepare_metadata`; nothing else changes).
+- **Outputs**, per seed and then the mean over the 3 seeds:
+  - accuracy, and recall for nv and bkl;
+  - the number of mel and bcc images classified correctly (too few for recall);
+  - the share of images whose predicted class changes;
+  - the mean change in p(nv) and in the true-class probability.
+
+  DINOv2 image-only (P3 predictions on the same images) is shown for reference.
+
+**A2. Within-lesion source comparison.** For the 6 lesions, the P3 out-of-fold mel probability and predicted class of each image (image-only and attention; per seed, and the mean over seeds), grouped by source.
+
+**Reading.** Everything is descriptive. No test is run, and no pre-registered conclusion can change.
+- A1's records are mostly nv (P8 §F), so accuracy on them mostly reflects nv recall. The few melanomas cannot show whether the recoding helps melanoma detection.
+- A2 has 6 lesions. It can show whether the same lesion is recognised in one source and missed in the other, but not why.
+
+**Output.** `scripts/run_p8_addendum.py` writes `runs/p8_addendum/` (`results.json` with the environment record, and `predictions.csv`) and refuses to overwrite it.
