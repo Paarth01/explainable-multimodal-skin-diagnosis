@@ -99,7 +99,7 @@ src/
   explain/diagnose.py          single-case ensemble explanation for the prototype
   models/ensemble.py           save/load the hashed CV ensemble
   baselines/image_baseline.py  v1 baseline code (MLP); also the class list, label encoding and seeding used everywhere
-scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the ensemble saver, and data-preparation and extraction scripts
+scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the ensemble saver, data-preparation and extraction scripts, and dry_run_test.py (the record of the P5 dry run; not needed again)
 tests/                         unit tests (python -m unittest)
 data/processed/HAM10000/       splits, CV folds, clinical features, cached image features (tracked)
 data/raw/HAM10000/             metadata CSV (tracked); images/ is NOT tracked (2.7 GB)

@@ -6,11 +6,11 @@ They are supporting records only. Every reported number comes from the `results.
 
 | File | Run | Cited in |
 |---|---|---|
-| `p2_run.log` | P2, first run (2026-11-28). Its comparisons still treated seeds as independent pairs; superseded by the re-run. | — |
-| `p2_rerun.log` | P2 re-run (2026-11-28), with seeds averaged within each fold. It matches the committed `runs/p2_baselines/`. | results.md, P2 |
+| `p2_run.log` | P2, first run (2026-11-28). Its comparisons still treated seeds as independent pairs; superseded by the re-run. | results.md, P2 (review record) |
+| `p2_rerun.log` | P2 re-run (2026-11-28), with seeds averaged within each fold. It matches the committed `runs/p2_baselines/`. | results.md, P2 (review record) |
 | `p3_run.log` | P3, all 165 runs | results.md, P3 (the PyTorch `UserWarning`) |
-| `p3b_extract.log` | CNN feature extraction: ResNet-50 for all three partitions; EfficientNet-B0 stopped part-way | results.md, P3b |
-| `p3b_effnet.log` | EfficientNet-B0 feature extraction (the committed features) | results.md, P3b |
+| `p3b_extract.log` | CNN feature extraction: ResNet-50 for all three partitions; EfficientNet-B0 stopped part-way | Not cited by name (P3b feature extraction) |
+| `p3b_effnet.log` | EfficientNet-B0 feature extraction (the committed features) | Not cited by name (P3b feature extraction) |
 | `p3b_run.log` | P3b, the 90 CNN runs | results.md, P3b ("no warnings") |
 | `p4_run.log` | P4, all 120 runs | results.md, P4 ("no warnings") |
 | `p5_dry_run.log`, `p5_dry_run2.log` | P5 dry runs, with the validation partition standing in for the test set. **Their numbers are meaningless.** | p5_test_protocol.md, "Dry-run record" |

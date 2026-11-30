@@ -8,6 +8,7 @@ Every number here comes from a saved run under `runs/`.
   - P8 analyses development data and the stored P5 results. It reads no test labels and re-evaluates nothing on test.
 - **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, P7 in `sensitivity.json`, and P8 in its `results.json`.
 - **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P8 conclusions.
+- **Phase-time wording.** Run descriptions such as "no test-set numbers exist yet" or "the test split is untouched" (P2–P4) describe the state when that phase ran. The test set was used later, once, in P5.
 
 ## Summary: synopsis objectives and expected outcomes
 
@@ -118,6 +119,8 @@ Before these runs were produced, the P1 + P2 code went through an adversarial re
 - probabilities were saved with too few decimals to re-score AUROC and log loss;
 - the fold file was not checked against its manifest hash;
 - git failures were reported as a clean tree.
+
+**First run (disclosed 2026-11-30).** A first full run with the code before these fixes was made and seen (`runs/console_logs/p2_run.log`). Its 60 per-run scores and its mean differences are identical to the committed re-run (`runs/console_logs/p2_rerun.log`). Only the t-tests differ. With seed repeats counted as independent pairs, image_mlp − image_logreg macro AUROC had t = 3.15, p = 0.007, which would have passed Holm correction for 3 metrics. After the fix it is t = 2.80, p = 0.049, not significant after Holm (table above). The first run also printed 30 scikit-learn warnings that the saved probabilities did not sum to one, the precision issue fixed above; the re-run printed none.
 
 The trainer reproduces the v1 MLP exactly (`python scripts/run_baselines.py --check-v1`).
 
