@@ -1768,3 +1768,182 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 - The prototype's default recoding trades nv and bkl recall for less "unknown ⇒ nv" bias. It was evaluated out-of-fold on 196 development records only, and not on test.
 - The within-lesion comparison supports, but cannot establish, a source effect behind the vidir_molemax melanoma misses (P8 §D).
 - Both analyses are post-hoc and descriptive, and change no pre-registered conclusion.
+
+## P9 — Improvement study: plan (approved by the user 2026-11-30; committed before any P9 code was written or run)
+
+**Why.** The goal is higher performance for the final report and a better prototype.
+- P3b showed that the image backbone matters far more than fusion: DINOv2 beat the CNN baselines by 9–10 points of balanced accuracy, while attention fusion added +0.007.
+- Three image-side and training choices were never tested: the input resolution (224 px, a centre crop that keeps about 57% of each image), the pooled representation (the CLS token only) and the training recipe (one untuned recipe for every arm).
+- **Balanced accuracy, not plain accuracy, is the target.** nv is 67% of the images, so plain accuracy mostly rewards calling lesions nv (synopsis_errata.md C10). The models already target balanced accuracy, through their class-weighted loss. Plain accuracy is still reported, and Stage A shows the operating point that maximises it.
+
+**What this study cannot do.** The test set was used once, in P5, and is spent.
+- No P9 model is evaluated on it, and no test-partition features are extracted. P5 remains the project's held-out result.
+- P9 numbers are development cross-validation estimates and are always labelled as such. The prototype states that a P9 ensemble has no held-out result.
+- A new held-out claim needs an external dataset (Stage E: optional, planned and approved separately).
+
+**Transparency note (what was seen before this plan was final).**
+- A DINOv2 timing probe on 8 development images (the first 8 rows of train.csv): 224 px 0.28 s/image, 518 px 1.86 s/image. No labels were read.
+- During the plan review, reviewers ran read-only probes on development data:
+  - timing runs;
+  - a rebuild of P3 members, which reproduced the saved P3 probabilities exactly;
+  - PyTorch's label-smoothing semantics;
+  - inner-fold balanced accuracy and macro-F1 across τ for the P3 arms on the current features. Balanced accuracy rose with τ while macro-F1 fell.
+
+  That last probe is why τ is descriptive only below. No result for any new feature set or recipe has been seen.
+
+**Data and protocol.** As in P3:
+- the development pool only (train + validation: 8,005 images, 5,976 lesions);
+- the committed 5 lesion-grouped folds; seeds 0, 1 and 2;
+- outer fold *k* is evaluated; inner fold (*k*+1) mod 5 is used for early stopping and for every selection. Nothing is selected on an outer fold.
+- Inner-fold scores are optimistic, because the same fold sets the early-stopping epoch (P3: +0.021 to +0.034 macro-F1). They only rank candidates and are never reported as performance.
+
+**Arms.** The P3 configurations of fusion_image (image-only), concat, attention and attention_maskaug.
+- attention_maskaug is **pre-declared as the prototype arm**. The prototype recodes "unknown" or blank sex and site as missing (the user's decision, 2026-11-30), and only masking-augmented models were trained on missing inputs.
+- Its expected benefit is small (P4, all metadata missing: +0.008 balanced accuracy). On clean data, attention_maskaug and attention differ by −0.001 in balanced accuracy and −0.010 in macro-F1 (P3).
+
+### Stage A — on the current features (no new extraction)
+
+- **A0. Integrity gate.** Rebuild the P3 members of the 4 arms (`runs/p3_fusion/<arm>`) with the P9 runner at its reviewed commit, loading F0 through the new feature loader. For every (fold, seed), the image_id order must be identical and the largest absolute probability difference must be exactly 0.0, or the study stops. These runs are reused as the (F0, P3 recipe) cell of the factorial below.
+- **A1. Operating-point table (descriptive; no selection).** Re-score the outer folds at fixed τ ∈ {−1, −0.5, −0.25, 0, 0.25, 0.5, 1}. The adjusted member probability is softmax(log *p* − τ · log π_k), where π_k is the class frequency in fold *k*'s training rows.
+  - The table reports balanced accuracy, macro-F1, plain accuracy and melanoma recall.
+  - With the class-weighted loss, τ = 0 is the balanced-accuracy rule, the headline; τ = −1 undoes the weighting and is the plain-accuracy operating point; τ = 1 corrects for the class prior twice.
+  - Decision metrics use the adjusted argmax. AUROC, ECE, Brier and log loss use the unadjusted probabilities.
+- **A2. Recipe grid.** Four recipes: learning rate {3e-4, 1e-3} × weight decay {1e-4, 1e-2}. Everything else stays as in P3 (AdamW, batch 128, up to 100 epochs, patience 12, class-weighted loss, early stopping on inner macro-F1). The P3 recipe (1e-3, 1e-4) is one of the 4. The recipe is passed into `fit_member` as an argument, and the `RECIPE` constant used by P3–P5 is unchanged.
+
+### Stage B — new image features (development images only)
+
+- **B0. Extraction.** Frozen DINOv2 ViT-B/14 at the pinned revision (provenance.md).
+  - **Outputs.** For each image and view: CLS = `last_hidden_state[:, 0]` and patch mean = `last_hidden_state[:, 1:].mean(1)`. dinov2-base has no register tokens. Both come from the same forward pass and are stored as 1,536 float32 values.
+  - **Views.** A view is the PIL image flipped *before* the processor.
+  - **Image list.** No partition option. The image list is `image_manifest_train.csv` + `image_manifest_validation.csv`, and the extractor asserts that its 8,005 IDs equal those of `cv_folds.csv`. It never globs the image folder.
+  - **Files.** New files carry a new prefix (`dinov2mv_`). The writer refuses any existing target and never reopens an existing file for writing. Progress files live outside the tracked folders.
+  - **Manifests** record the revision, the weights' SHA-256, the processor settings, library versions, batch size, threads, the view definition and the output hashes.
+  - **Extraction units, in this order** (times at the probe speed, so lower bounds):
+    1. 224 px, as now (shortest edge 256, crop 224; about 57% of the image), original view: 0.6 h.
+    2. 224 px at the same 75% coverage as 518 px (shortest edge 224, crop 224), original view: 0.6 h.
+    3. 518 px (shortest edge 518, crop 518; about 75% of the image), original view: 4.1 h.
+    4. 224 px as now, three flip views: 1.9 h.
+  - **Gate.** The original-view CLS of unit 1 must reproduce the committed `dinov2_{train,validation}_embeddings.npy`. Those files are first checked against their provenance.md SHA-256. The gate runs on the first 64 images before the long runs, and on all 8,005 when unit 1 ends. 0.0 is expected; any non-zero difference up to 1e-4 is disclosed; anything larger stops the study. The recomputed CLS is used only for this gate and inside F1–F3: F0 always loads the committed file.
+  - **Machine.** Run on mains power with Windows Update paused and OneDrive sync off. The extractor logs s/image and an estimated finish time. Re-plan if the sustained speed is more than 30% below the probe.
+- **B1. Feature sets.** Built in memory from the extraction files; views are averaged at the feature level in a fixed order.
+
+  | Set | Resolution | Coverage | Representation | Views |
+  |---|---|---|---|---|
+  | F0 | 224 | 57% | CLS (the committed features) | 1 |
+  | F1 | 224 | 57% | CLS + patch mean | 1 |
+  | F2 | 224 | 57% | CLS + patch mean | 4 (mean) |
+  | F3 | 224 | 75% | CLS + patch mean | 1 |
+  | F4 | 518 | 75% | CLS | 1 |
+  | F5 | 518 | 75% | CLS + patch mean | 1 |
+
+  Each change can be read separately:
+  - F1 − F0: the patch mean;
+  - F2 − F1: the flip views;
+  - F3 − F1: coverage at equal resolution;
+  - F5 − F3: resolution at equal coverage;
+  - F5 − F4: the patch mean at 518 px.
+
+  The synopsis planned "518 × 518" (errata C1). A centre crop is kept because resizing the whole 4:3 image to a square would distort it.
+- **Committed outputs.** The arrays that F1, F2, F3 and F5 load are committed: train and validation files, each at most 39.3 MB, about 196 MB in total. Per-view raw arrays stay local, with their SHA-256 in the manifests. The public repository grows by about 250 MB including the predictions.
+
+### Stage C — the full factorial and the final procedure (the headline P9 estimate)
+
+- **Runs.** Every (feature set × recipe) pair runs for every arm and all 15 (fold, seed) cells, so every candidate is a complete experiment. That is 6 × 4 = 24 candidates per arm.
+- **Recorded per run:** outer probabilities (compressed .npz), and inner-fold balanced accuracy and macro-F1 at τ = 0. Every run uses the `run_cv` format, so `compare()` is reused unchanged.
+- **Selection.** For each arm and outer fold *k*, choose the candidate with the highest mean of inner balanced accuracy and inner macro-F1, averaged over the 3 seeds. Apply it to all three seeds' members.
+  - The criterion matches the decision rule, which needs both metrics.
+  - Ties go to the simpler candidate: lower F index, then the P3 recipe.
+- **Estimate.** The selected candidates' outer-fold predictions form the P9 procedure's estimate.
+- **Estimand.** "Does running this selection procedure beat the untuned P3 configuration?" The P3 configuration is itself a candidate. The procedure says nothing about which change helped; the secondary contrasts describe that.
+- **Primary comparisons** (development CV; corrected resampled t-test on the 5 seed-averaged fold-level differences, df = 4; Holm across the 2 comparisons within each metric; the P3 decision rule: intersection–union on balanced accuracy and macro-F1, smallest effect of interest 0.02):
+  1. P9 attention procedure − P3 attention;
+  2. P9 concat procedure − P3 concat (the best P3 arm).
+- **Secondary (exploratory).** Mean differences with 95% CIs; p-values may be listed but carry no significance language, and no secondary result becomes a claim.
+  - P9 attention − P9 image-only and P9 attention − P9 concat (H1 with the improved pipeline);
+  - P9 attention_maskaug − P3 attention_maskaug;
+  - the feature-set contrasts listed in B1 (P3 recipe, per arm);
+  - recipe effects (appendix table).
+- **Never quoted as performance:** the best candidate's own outer score (winner's curse). Candidates are listed in a fixed order.
+- **Descriptive:**
+  - plain accuracy;
+  - melanoma recall, and melanoma sensitivity at 0.80 specificity;
+  - macro AUROC and ECE;
+  - melanoma recall in vidir_molemax, the P8 §D failure mode;
+  - a 3-seed out-of-fold ensemble per outer fold. This is a weaker proxy for the 15-member ensemble, which has no out-of-fold estimate.
+- **Expectations, stated before the run** (directional only): the image changes (patch mean, coverage, resolution) help more than the recipe; τ > 0 raises rare-class recall and balanced accuracy but lowers macro-F1 and plain accuracy, and τ < 0 does the reverse.
+- **Power.** An "improvement" needs Holm-significant gains on both metrics with df = 4. For a true 2-point gain on both, the chance is about 3–27% (fold-difference SD 0.010–0.018); for 4 points, about 38–98%. "Equivalent" is out of reach unless the fold-difference SD is below about 0.01. The write-up therefore leads with the mean difference and its 95% CI.
+
+### Stage D — the prototype
+
+- **Configuration.** Fix one configuration for attention_maskaug: the candidate with the highest mean (over all 15 cells) of inner balanced accuracy and inner macro-F1. This configuration's own CV score is optimistic, because every fold served as an inner selection fold, so it is never quoted. The prototype quotes the Stage C nested estimate for attention_maskaug.
+- **Members.** Its 15 members are that candidate's factorial runs. Each saved member must reproduce its out-of-fold predictions exactly (0.0). They are saved to `artifacts/attention_maskaug_ensemble_p9/` with a hashed manifest. The manifest records:
+  - the feature pipeline (resolution, crop, representation, views and their definition);
+  - the out-of-fold predictions file used for the consistency check;
+  - the caveats.
+- **`scripts/diagnose.py`:**
+  - **Caveats** come from the manifest. The P5 sentence is printed only for `artifacts/attention_ensemble`; a unit test checks that a P9 manifest never prints it.
+  - **Development-image check.** Detection keeps the 224-px original-view CLS match (unchanged). The consistency check feeds the P9 feature of a matched image to the held-out member of its fold and compares the result with the stored out-of-fold probabilities.
+  - **Explanation geometry.** EigenCAM derives its patch grid from the token count, and occlusion derives its block edges from the input size. The 224-px defaults and tests are unchanged, and new tests cover the new sizes.
+  - **Occlusion** uses the same view set as the prediction (each block greyed in every view), and its reference probability is the reported one.
+  - **Cost.** At 518 px a report needs about 65 DINOv2 passes, about 2 min against about 18 s now.
+- **Switching rule, fixed now.** The P9 ensemble becomes the prototype default only if all of these hold:
+  - its Stage C mean differences against P3 attention_maskaug are positive on both primary metrics, with the balanced-accuracy difference at least 0.02;
+  - melanoma recall falls by at most 0.02;
+  - the user accepts the slower reports.
+
+  Otherwise the current ensemble stays the default, and the P9 ensemble is available with `--ensemble`.
+- **Explanations.** The P6 faithfulness results describe the 224-px P3 model only. The report says P9 explanations were not re-tested; re-running P6's check at 518 px would take about 6 h and is not part of this plan.
+
+### Stage E — external validation (optional; separate plan and approval)
+
+A one-shot, P5-style comparison of the P5 and P9 ensembles on dermoscopic images that are not in HAM10000 (candidate: the BCN20000 images of the ISIC 2019 training set).
+- That archive also contains all of HAM10000, including the spent test images. Only non-HAM10000 entries may be extracted, selected from the metadata before unzipping.
+- Images whose ISIC ID or SHA-256 matches HAM10000 are excluded and counted.
+- Class and site mappings, the download size and the licence are settled in that plan.
+
+### Integrity
+
+- **Order:**
+  1. This plan is committed.
+  2. Extractor code review.
+  3. Extraction and gate.
+  4. Features and manifests committed.
+  5. Runner and selector code review, with findings as a dated amendment.
+  6. A0.
+  7. The factorial runs.
+  8. Raw results committed.
+  9. Stage D code review.
+  10. The prototype artifact committed.
+  11. The write-up.
+  12. The audit.
+- **Frozen by this plan:** the grids, the candidate sets and the selection rule. Any change after outer-fold results have been printed is a dated amendment labelled post-hoc, listing which results had been seen.
+- **Runners** refuse a dirty tree and refuse to overwrite. They check every feature file against its manifest SHA-256 and record the feature hashes, the extraction commit, the recipe and τ. They use 4 torch threads and tee their console output to `runs/console_logs/`.
+- **Test isolation.** No P9 code opens a test-partition file. The P5 record and `run_test.py` are untouched. The existing unit test `TestRealData` reads test.csv and the test features for shape checks only; any full-suite run during P9 is disclosed.
+
+### Compute (measured on this CPU, 4 threads; lower bounds)
+
+- **Extraction:** about 7.3 h (0.6 + 0.6 + 4.1 + 1.9).
+- **Training:** 24 candidates × 15 cells × 4 arms = 1,440 runs, of which A0 provides 60. Mean times per run (P3 log): image-only 8.5 s, concat 9.5 s, attention 19.0 s, attention_maskaug 20.5 s. About 5.5 h.
+- **Stage D:** under 1 h.
+- **In total** about 13 h of compute, over two or three sessions. Anything else using the CPU makes it slower.
+
+### What the report will say (fixed now)
+
+- **"Improvement" in a primary comparison:** "On development cross-validation, the tuned pipeline improved [arm] by X (95% CI …); this was not tested on held-out data."
+- **"Inconclusive":** "The tuned pipeline changed [arm] by X (95% CI …); the study could not confirm an improvement." The P5 test numbers remain the project's held-out result either way.
+- **"Worse":** reported as such.
+- **In every case:** the P9 numbers are never placed in the same table as the P5 test numbers without the label "development CV".
+
+### Considered and not included
+
+| Option | Reason |
+|---|---|
+| DINOv2 ViT-L/14 | Needs a download of about 1.2 GB (approval) and about 3× the compute. Possible follow-up. |
+| Fine-tuning DINOv2 | CPU only. |
+| Label smoothing | With class weights, PyTorch spreads the smoothing mass towards rare classes, so it would not be plain smoothing. It would also double the grid. |
+| Choosing τ for the headline | It raises balanced accuracy and lowers macro-F1, against the decision rule. τ is reported as a table instead. |
+| Flip views as extra training rows | Multiplies training time by the number of views. |
+| 518 px flip views | +4.1 h; the 224-px flip contrast (F2 − F1) estimates the effect of views more cheaply. |
+| Per-class thresholds | Many parameters on small inner folds; prone to overfitting. |
+| Gated arm | Close to attention in P3; budget. |
+| Melanoma alert threshold | Clinically useful, but it needs its own validation; possible follow-up. |
