@@ -1947,3 +1947,36 @@ A one-shot, P5-style comparison of the P5 and P9 ensembles on dermoscopic images
 | Per-class thresholds | Many parameters on small inner folds; prone to overfitting. |
 | Gated arm | Close to attention in P3; budget. |
 | Melanoma alert threshold | Clinically useful, but it needs its own validation; possible follow-up. |
+
+### P9 amendment 1 (2026-11-30; after the extractor and runner reviews, before any P9 training run)
+
+No P9 model has been trained and no P9 result has been seen.
+
+**Reviews.**
+- **Extractor** (3 lenses with skeptics, before any extraction). Real-model checks on development images only: the new featurizer reproduces the committed CLS exactly (0.0 on 8 images, and on 200 images through the extractor). Fixes applied in `bcf64f4`:
+  - resume keyed to the code's SHA-256;
+  - final-array checks, including the gate over every row;
+  - batch size 2 and 4 threads fixed;
+  - image-file-to-ID check;
+  - a full console log;
+  - the flip views' manifests committed.
+- **Runner and selector** (3 lenses with skeptics). Synthetic checks only. With default arguments the P3 training path is unchanged, and computing inner-fold predictions does not change the outer probabilities. Fixes applied before any run:
+  - F0 is hash-checked against provenance.md and goes through the feature loader in A0;
+  - the extraction commits and manifest hashes are recorded;
+  - every stage refuses uncommitted or modified feature files;
+  - the factorial refuses if the training code changed since the A0 gate;
+  - only complete experiments count as finished;
+  - the analysis refuses dirty or mismatched records and stops if any comparison is skipped, and it writes its outputs only after every check has passed;
+  - the candidate table carries a winner's-curse note;
+  - denominators and SDs are added to the descriptive outputs.
+- **Order.** The runner review took place while the extraction was still running, earlier than the plan's order. A0 runs only after the features are committed, as planned.
+
+**Choices the plan left open, fixed now.**
+- **Recipe tie order:** R1 (the P3 recipe), R2 (weight decay 1e-2), R3 (learning rate 3e-4), R4 (both).
+- **Recipe effects** (secondary, appendix) are reported at F0 for each arm.
+- **Prediction storage.** Outer-fold probabilities are stored as float32 in `predictions.npz`; metrics are computed in float64 before rounding.
+- **Stage D's exact-reproduction gate:** a rebuilt member's probabilities, cast to float32, must equal the stored values exactly, with the same image order.
+
+**Disclosures.**
+- **Extraction unit 1.** The gate held at exactly 0.0 on all 8,005 images. The speed was 0.38 s/image against 0.28 s in the probe, about 34% more time per image. That changes the schedule, not the design.
+- **Full test suite.** It was run once in the main checkout during P9 development (99 tests, at `bcf64f4`). It includes `TestRealData`, which reads `test.csv` and the test-partition features for shape checks only; no model output or metric is computed.

@@ -83,13 +83,17 @@ class TestFeatureLoading(unittest.TestCase):
             xv = -np.arange(2 * 1536, dtype=np.float32).reshape(2, 1536)
             write_set(d, "s518c518", "orig", "train", ["a", "b", "c"], xt)
             write_set(d, "s518c518", "orig", "validation", ["d", "e"], xv)
-            x, prov = load_feature_matrix("F5", np.array(["e", "a", "c"]), d)
+            with self.assertRaises(ValueError):  # the files must cover exactly the requested IDs
+                load_feature_matrix("F5", np.array(["e", "a", "c"]), d)
+            x, prov = load_feature_matrix("F5", np.array(["e", "a", "c", "b", "d"]), d)
+            x = x[:3]
             np.testing.assert_array_equal(x, np.stack([xv[1], xt[0], xt[2]]))
-            x4, _ = load_feature_matrix("F4", np.array(["b"]), d)
-            np.testing.assert_array_equal(x4, xt[[1], :768])
+            x4, _ = load_feature_matrix("F4", np.array(["b", "a", "c", "d", "e"]), d)
+            np.testing.assert_array_equal(x4[:1], xt[[1], :768])
+            self.assertIn("manifest_sha256", prov["files"]["train"])
             np.save(d / "dinov2mv_s518c518_orig_train_features.npy", xt + 1)  # tampered file
             with self.assertRaises(ValueError):
-                load_feature_matrix("F5", np.array(["a"]), d)
+                load_feature_matrix("F5", np.array(["a", "b", "c", "d", "e"]), d)
 
 
 class TestRunCvNpz(unittest.TestCase):

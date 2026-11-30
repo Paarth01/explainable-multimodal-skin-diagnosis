@@ -24,6 +24,27 @@ OUT = ROOT / "runs" / "p9_improvement"
 P3 = ROOT / "runs" / "p3_fusion"
 LOG = ROOT / "runs" / "console_logs" / "p9_runs.log"
 THREADS = 4
+FEATURE_PATHS = ["data/processed/HAM10000/image_features/p9",  # must be committed and unmodified before any stage
+                 "data/processed/HAM10000/image_features/dinov2_train_embeddings.npy",
+                 "data/processed/HAM10000/image_features/dinov2_validation_embeddings.npy"]
+TRAINING_PATHS = ["src/training/cv.py", "src/training/fusion_experiments.py", "src/training/trainer.py",
+                  "src/training/p9.py", "src/models", "src/preprocessing", "src/data/dataset.py",
+                  "src/data/p9_features.py", "src/baselines/image_baseline.py", "src/evaluation/metrics.py"]
+
+
+def git(*args) -> str | None:
+    import subprocess
+    try:
+        p = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    except OSError:
+        return None
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def training_code_unchanged_since(commit: str) -> bool:
+    import subprocess
+    p = subprocess.run(["git", "diff", "--quiet", commit, "HEAD", "--", *TRAINING_PATHS], cwd=ROOT)
+    return p.returncode == 0
 
 
 class Tee:
@@ -57,7 +78,8 @@ def arm_config(arm, fs, recipe_name, prov):
             "d": D, "heads": HEADS, "masking_state": "__MISSING__ (age: training-fold median, flag 0)",
             "feature_set": fs, "feature_provenance": prov, "recipe_name": recipe_name, **RECIPES[recipe_name],
             "loss": "class-weighted cross-entropy", "selection": "early stopping on inner-fold macro-F1",
-            "inner_metrics": "balanced accuracy and macro-F1 of the selected model on the inner fold (tau = 0)"}
+            "inner_metrics": "balanced accuracy and macro-F1 of the selected model on the inner fold (tau = 0)",
+            "predictions": "predictions.npz; proba stored as float32 (metrics computed in float64 before rounding)"}
 
 
 def folds_for(dev, folds):
@@ -69,13 +91,14 @@ def stage_a0() -> None:
     import numpy as np
     import pandas as pd
     from src.data.dataset import load_dev, load_folds
+    from src.data.p9_features import with_feature_set
     from src.training.cv import run_cv
     from src.training.fusion_experiments import fusion
     from src.training.p9 import ARMS, RECIPES, SEEDS
     gate_path = OUT / "a0_gate.json"
     if gate_path.exists() or (OUT / "F0_R1").exists():
         sys.exit("A0 has already run (runs/p9_improvement/a0_gate.json or F0_R1 exists); refusing to overwrite.")
-    dev = load_dev()
+    dev, prov = with_feature_set(load_dev(), "F0")
     folds = load_folds(dev)
     fold_data = folds_for(dev, folds)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -88,7 +111,7 @@ def stage_a0() -> None:
             proba, info = base(fd, seed)
             captured[(seed, fd.k)] = (fd.outer.image_id.astype(str), proba.copy())
             return proba, info
-        run_cv(arm, fit_predict, fold_data, SEEDS, OUT / "F0_R1", arm_config(arm, "F0", "R1", {"feature_set": "F0"}),
+        run_cv(arm, fit_predict, fold_data, SEEDS, OUT / "F0_R1", arm_config(arm, "F0", "R1", prov),
                predictions_format="npz")
         saved = pd.read_csv(P3 / arm / "predictions.csv").astype({"image_id": str})
         cols = [c for c in saved.columns if c.startswith("p_")]
@@ -103,6 +126,7 @@ def stage_a0() -> None:
     passed = all(g["passed"] for g in gate.values())
     exclusive_json(gate_path, {"passed": passed, "rule": "identical image_id order and max |diff| == 0.0 against "
                                                          "runs/p3_fusion/<arm>/predictions.csv for every (seed, fold)",
+                               "git_commit": git("rev-parse", "HEAD"), "src_tree": git("rev-parse", "HEAD:src"),
                                "arms": gate})
     if not passed:
         sys.exit("A0 integrity gate FAILED; the study stops (plan, Stage A0).")
@@ -118,10 +142,28 @@ def stage_factorial() -> None:
     gate = OUT / "a0_gate.json"
     if not gate.exists() or not json.loads(gate.read_text(encoding="utf-8"))["passed"]:
         sys.exit("Run --stage a0 first; the factorial needs a passed A0 gate.")
+    gate_commit = json.loads(gate.read_text(encoding="utf-8"))["git_commit"]
+
+    def check_code():
+        if not training_code_unchanged_since(gate_commit):
+            sys.exit(f"The training code changed since the A0 gate (commit {gate_commit}); refusing to mix code versions.")
+
+    def finished(t):
+        d = OUT / candidate_name(t[0], t[1]) / t[2]
+        if not (d / "results.json").exists():
+            return False
+        try:
+            ok = len(json.loads((d / "results.json").read_text(encoding="utf-8"))["runs"]) == 15
+        except (ValueError, KeyError):
+            ok = False
+        if not ok or not (d / "predictions.npz").exists():
+            sys.exit(f"{d} is incomplete (an interrupted write?); inspect it before rerunning.")
+        return True
+    check_code()
     dev = load_dev()
     folds = load_folds(dev)
     todo = [(f, r, a) for f in FEATURE_SETS for r in RECIPES for a in ARMS if (f, r) != ("F0", "R1")]
-    done = [t for t in todo if (OUT / candidate_name(t[0], t[1]) / t[2] / "results.json").exists()]
+    done = [t for t in todo if finished(t)]
     log(f"factorial: {len(todo)} experiments, {len(done)} already finished")
     for fs in FEATURE_SETS:
         pending = [(r, a) for r in RECIPES for a in ARMS if (fs, r, a) in todo and (fs, r, a) not in done]
@@ -134,6 +176,7 @@ def stage_factorial() -> None:
             if target.exists():
                 sys.exit(f"{target} exists without results.json (an interrupted write?); inspect it before rerunning.")
             mode, rel, mask_p, off = ARMS[arm]
+            check_code()  # also covers a commit made during a long session
             log(f"--- {fs} {r} {arm}")
             run_cv(arm, fusion(mode, rel, mask_p, off, recipe=RECIPES[r], inner_metrics=True), fold_data, SEEDS,
                    OUT / candidate_name(fs, r), arm_config(arm, fs, r, prov), predictions_format="npz")
@@ -180,6 +223,12 @@ def stage_analyse() -> None:
                for f, r in CANDIDATES} for a in ARMS}
     p3 = {a: json.loads((P3 / a / "results.json").read_text()) for a in ARMS}
     env = environment()
+    for a in ARMS:
+        for n, rec in res[a].items():
+            e = rec["environment"]
+            if e["git_dirty"] is not False or e["cv_folds_sha256"] != env["cv_folds_sha256"] \
+                    or e["cv_folds_sha256"] != p3[a]["environment"]["cv_folds_sha256"] or len(rec["runs"]) != 15:
+                sys.exit(f"{a} {n}: dirty code, a different fold file or missing runs; refusing to analyse.")
     analysis = {"note": "P9; development cross-validation only; plan in docs/results.md", "environment": env}
 
     # A1: operating points of the P3 members (current features), fixed tau, no selection
@@ -207,10 +256,11 @@ def stage_analyse() -> None:
                 frames.append(pred[(pred.seed == s) & (pred.fold == k)])
         preds = pd.concat(frames, ignore_index=True)
         rec = {"experiment": f"p9_{a}", "config": {"procedure": "P9 Stage C nested selection", "choices": choices[a]},
+               "protocol": "development cross-validation (P9 Stage C nested selection over run_cv candidates); "
+                           "no held-out result",
+               "candidate_commits": sorted({res[a][chosen[k][0]]["environment"]["git_commit"] for k in fold_ids}),
                "seeds": SEEDS, "environment": env, "summary": summarize(runs, preds), "runs": runs}
-        (out_proc / a).mkdir(parents=True)
-        exclusive_json(out_proc / a / "results.json", rec)
-        procedures[a] = (rec, preds)
+        procedures[a] = (rec, preds)  # written only after every comparison and descriptive output has succeeded
     analysis["C_choices"] = choices
 
     # Comparisons (primary family + exploratory secondary)
@@ -228,6 +278,8 @@ def stage_analyse() -> None:
         secondary += [(f"{a}@F0_{r}", f"{a}@F0_R1") for r in RECIPES if r != "R1"]
     results = {key: {**rec, "experiment": key} for key, rec in results.items()}  # compare() labels rows by this name
     analysis["comparisons"] = compare_families(results, primary, secondary)
+    if analysis["comparisons"]["skipped"]:
+        sys.exit(f"comparisons were skipped: {analysis['comparisons']['skipped']}; nothing written.")
 
     # Descriptive outputs: P3 vs P9 procedure, per arm
     desc = {}
@@ -241,6 +293,7 @@ def stage_analyse() -> None:
             src = meta.loc[preds["image_id"].astype(str), "dataset"].to_numpy()
             molemax = preds[(src == "vidir_molemax") & (preds["y_true"] == "mel").to_numpy()]
             molemax_recall = float((molemax[proba_cols].to_numpy().argmax(1) == cls_index["mel"]).mean())
+            molemax_n = {"images": int(molemax["image_id"].nunique()), "predictions": int(len(molemax))}
             ens = []
             for k, g in preds.groupby("fold"):
                 m = g.groupby("image_id").agg({**{c: "mean" for c in proba_cols}, "y_true": "first"})
@@ -250,13 +303,21 @@ def stage_analyse() -> None:
                           "macro_f1": sm["macro_f1"]["mean"], "macro_auroc": sm["macro_auroc"]["mean"],
                           "ece": sm["ece"]["mean"], "mel_recall": sm["per_class_mean"]["mel"]["recall"],
                           "mel_sensitivity_at_0.80_specificity": float(np.mean(sens)),
-                          "vidir_molemax_mel_recall_seed_pooled": molemax_recall,
+                          "mel_sensitivity_at_0.80_specificity_sd": float(np.std(sens, ddof=1)),
+                          "vidir_molemax_mel_recall_seed_pooled": molemax_recall, "vidir_molemax_mel_n": molemax_n,
                           "three_seed_ensemble_per_outer_fold": {m: float(np.mean([x[m] for x in ens])) for m in ens[0]}}
         desc[a] = out
     analysis["descriptive"] = desc
     analysis["candidates_outer_mean"] = {a: {n: {m: res[a][n]["summary"][m]["mean"] for m in
                                                  ("balanced_accuracy", "macro_f1", "accuracy")}
                                              for n in res[a]} for a in ARMS}
+    analysis["candidates_outer_mean_note"] = (
+        "descriptive only; each candidate's own outer-fold mean in the fixed CANDIDATES order; the best of these is "
+        "optimistically biased (winner's curse) and is never quoted as performance; the P9 estimate is "
+        "procedure/<arm>/results.json")
+    for a in ARMS:  # written last, after every check and output above has succeeded
+        (out_proc / a).mkdir(parents=True)
+        exclusive_json(out_proc / a / "results.json", procedures[a][0])
     exclusive_json(target, analysis)
     log("analysis written: " + str(target))
     for a, b in primary:
@@ -277,6 +338,9 @@ def main() -> None:
         env = environment()
         if env["git_dirty"] is not False:
             sys.exit("src/, scripts/ or tests/ has uncommitted changes (or git is unavailable); commit first.")
+        status = git("status", "--porcelain", "--", *FEATURE_PATHS)
+        if status is None or status:
+            sys.exit("The P9 feature files (or the F0 files) are uncommitted or modified; commit them first.")
         torch.set_num_threads(THREADS)
         log(f"--- run_p9.py --stage {a.stage}  (commit {env['git_commit']}, torch threads {torch.get_num_threads()})")
         {"a0": stage_a0, "factorial": stage_factorial, "analyse": stage_analyse}[a.stage]()
