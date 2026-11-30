@@ -125,6 +125,6 @@ The 2 excluded duplicates (`ISIC_0029861`, `ISIC_0029938`) are not hash-checked,
 
 | Result | Status |
 |---|---|
-| `artifacts/image_baseline/` (linear probe, MLP; validation only; seed 42) | Traceable. Metrics recompute exactly from the saved prediction CSVs. Treated as the historical **v1 baseline**; not to be overwritten. |
+| `artifacts/image_baseline/` (linear probe, MLP; validation only; seed 42) | Traceable. Metrics recompute exactly from the saved prediction CSVs. Treated as the historical **v1 baseline**; not to be overwritten. The fitted scaler, the linear-probe pickle and the MLP training history were never read by any later step; they were removed on 2026-11-30 and remain in git history. The prediction CSVs, metrics and `mlp_best.pt` are kept. |
 | Clinical-only 49.66%, standard multimodal 80.44%, reliability-aware 80.00% | **Withdrawn.** No checkpoint, predictions, configuration or log exist. |
 | 78.38% "test accuracy" (synopsis Conclusion) | **Fabricated.** No such experiment was run. Never cite it. |

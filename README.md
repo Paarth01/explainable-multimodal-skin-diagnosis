@@ -105,11 +105,11 @@ data/processed/HAM10000/       splits, CV folds, clinical features, cached image
 data/raw/HAM10000/             metadata CSV (tracked); images/ is NOT tracked (2.7 GB)
 runs/                          every committed experiment record (results.json, predictions, comparisons); console_logs/ holds the console output of P2–P4, the P5 dry runs and the P6 smoke runs
 artifacts/                     v1 baseline, the fitted clinical preprocessor, and the saved attention ensemble (prototype)
-reports/                       dataset-validation and clinical-metadata summaries from the root-level scripts
+reports/                       two v1 summaries from the root-level scripts (class and age distributions); they also act as overwrite guards
 docs/                          results, architecture, protocols, provenance, synopsis errata
 ```
 
-The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py` and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative.
+The root-level scripts are the original data-preparation steps: `verify_ham10000.py`, `create_dataset_splits.py` and `analyze_clinical_metadata.py`. Their outputs, in `data/processed/HAM10000/` and `reports/`, are committed and authoritative. The other v1 report CSVs, which nothing used, were removed on 2026-11-30 and remain in git history.
 
 **Scripts that write committed files are guarded** (since 2026-11-29, after an accidental regeneration recorded in docs/provenance.md). They should still not be re-run except as described under Data.
 - **Refuse to overwrite unless `--force` is passed:**
