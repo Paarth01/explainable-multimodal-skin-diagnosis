@@ -29,6 +29,7 @@ This document covers the synopsis *"Explainable Multimodal Skin Disease Diagnosi
 **Replacement for the Conclusion's result sentences (A1–A3).**
 - The performance numbers come from the pre-registered held-out test in P5 (2,008 images, 1,494 lesions), where each model is a 15-member cross-validation ensemble. P10 later used the test split a second time (post hoc), only to compare the two prototype ensembles (inconclusive; +0.018 of the +0.026 balanced-accuracy difference was already seen on this test split in P5; results.md, P10).
 - The explanation results (last sentence) come from P6, on the development data (out-of-fold, individual members). No explanations were computed on the test set.
+- P10's numbers for the prototype's P9 ensemble (accuracy 0.813, balanced accuracy 0.711 [0.665, 0.760]; a post-hoc second use of the test split, not a clean held-out estimate) may be quoted as a separate, labelled sentence, but not in the baseline-comparison sentence below: P10 made no baseline comparison.
 
 > On the held-out HAM10000 test split, in its pre-registered evaluation (P5), the DINOv2 attention-fusion model (an average of its 15 cross-validation models) reached a balanced accuracy of 0.685 [95% CI 0.637–0.736] and a macro-F1 of 0.678. Under the pre-registered decision rule, it improved on the frozen ResNet-50 image-only baseline (balanced accuracy 0.614; difference +0.072 [+0.020, +0.124]). Against EfficientNet-B0 (0.636) it was inconclusive: +0.049 [−0.004, +0.105], although the macro-F1 difference of +0.065 was significant. The difference from both baselines comes mainly from the DINOv2 backbone, since the DINOv2 image-only model reached the same balanced accuracy (0.685). Attention fusion was not shown to improve on image-only or plain concatenation. On the development data, exact grouped Shapley values gave the image about 80% of the total absolute attribution for the predicted-class probability; class-specific occlusion maps ranked image regions better than a random ordering on both deletion and insertion curves, under the same grey-block perturbation used to build them (a consistency check, not proof that the maps are correct), while EigenCAM, which is class-agnostic, did not.
 
@@ -36,7 +37,7 @@ This document covers the synopsis *"Explainable Multimodal Skin Disease Diagnosi
 - Plain accuracy, which the synopsis used, is 0.793 for this ensemble. It is in `runs/p5_test/attempt_1/results.json` but was not a pre-registered metric.
 - It is dominated by the majority class (nv, 67% of images), and the DINOv2 image-only ensemble reaches 0.786.
 - A single trained model scores less than the ensemble: member-level balanced accuracy on test is 0.655 ± 0.015.
-- Any coincidental closeness of these numbers to the fabricated 78.38% does not validate that figure.
+- Any coincidental closeness of these numbers, including P10's 0.813, to the fabricated 78.38% does not validate that figure.
 
 ## B. Expectations that the results now answer (update in the final report)
 
