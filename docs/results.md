@@ -2125,7 +2125,7 @@ The best value in this table is optimistically biased (winner's curse) and is no
   - macro-F1 +0.046 (must be positive);
   - melanoma recall −0.009 (a fall of at most 0.02 allowed).
 
-  All three numeric conditions hold. The user accepted the slower reports on 2026-12-01 (quoted as about 2 min; measured at about 2.8 min), so the P9 ensemble is the prototype default. The P5 ensemble stays available with `--ensemble artifacts/attention_ensemble`.
+  All three numeric conditions hold. The user accepted the slower reports on 2026-12-01 (quoted as about 2 min) and re-confirmed the choice the same day after the measured time (about 2.8 min) was reported, so the P9 ensemble is the prototype default. The P5 ensemble stays available with `--ensemble artifacts/attention_ensemble`.
 - **What the prototype may claim.** It quotes the Stage C development-CV estimate for this arm (balanced accuracy 0.660, macro-F1 0.639, single models) and states that no held-out estimate exists.
   - The fixed configuration's own CV score is optimistic, because every fold served as an inner selection fold, so it is not quoted.
   - The 15-member ensemble has no out-of-fold estimate.
