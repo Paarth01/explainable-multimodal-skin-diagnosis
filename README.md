@@ -182,12 +182,17 @@ The raw images are needed only to re-extract features, to run the image explanat
 
    It fails on any SHA-256 mismatch, so a successful run proves the images are identical to the ones used. It builds the manifests in a temporary folder and compares them with the committed ones: identical files are left as they are, and any difference stops the run without replacing anything.
    Run it from the project root on Windows with the default arguments: the committed manifests were written on Windows (CRLF line endings, and Windows-style relative paths in `image_validation_manifest.json`), so a run with other paths or on another operating system reports a difference even for identical images.
+   It also reads test.csv and hashes the 2,008 test images. No allowed workflow needs the test images any more, so skip this step unless you must prove the downloaded images are identical.
 
 ## Running the tests
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
 ```
+
+This reads no test-split file.
+- **Expected output:** `Ran 119 tests ... OK (skipped=5)` on a fresh clone. The two real-image tests in `test_cnn_extractor.py` run only when the raw images and the cached weights are present; then the line reads `skipped=3`.
+- **The 3 tests of `TestRealData` (`tests/test_dataset.py`) are opt-in.** Two of them load the spent test split (test.csv with its labels, the test features and the test clinical features). The third reads only development files and is gated with them; `TestFoldPreparation` in `tests/test_training.py` covers the same fold checks by default. They run only with `$env:ALLOW_TEST_SPLIT_READ = "1"`. Leave them off.
 
 ## Reproducing the experiments
 
@@ -201,7 +206,7 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 
 | Phase | Command | What it does |
 |---|---|---|
-| P1 | `python scripts/make_cv_folds.py` | Confirms the committed CV folds (never rewrites them) |
+| P1 | `python scripts/make_cv_folds.py` | Confirms the committed CV folds (never rewrites them). It reads test.csv to check that no fold holds a test image or lesion; the folds are committed and hash-checked on load, so it need not be run |
 | P2 | `python scripts/run_baselines.py` (`--check-v1` reproduces the historical v1 baseline) | Majority, metadata-only and image-only baselines |
 | P3 | `python scripts/run_fusion.py` | 11 FusionNet arms on DINOv2 (image, clinical, concat, gated, attention, controls, extension arms) |
 | P3b | `python scripts/run_backbones.py` | ResNet-50 and EfficientNet-B0 under the identical protocol, using the committed CNN features (`scripts/extract_cnn_features.py` produced them; it refuses to run while they exist) |

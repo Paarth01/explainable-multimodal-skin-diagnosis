@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,7 +60,12 @@ class TestAlignment(unittest.TestCase):
                 load_split("train", tmp)
 
 
-@unittest.skipUnless((DATA_DIR / "train.csv").exists(), "project data not present")
+# Opt-in only: two of these tests load the spent test split (test.csv with its labels, test features, test clinical
+# features); the third reads only development files and is gated with them (TestFoldPreparation in test_training.py
+# covers the same fold checks by default). The test set was used in P5 and P10 and must not be read routinely
+# (README, "Rules for anyone continuing this work").
+@unittest.skipUnless(os.environ.get("ALLOW_TEST_SPLIT_READ") == "1" and (DATA_DIR / "train.csv").exists(),
+                     "opt-in (two of these tests read the spent test split); set ALLOW_TEST_SPLIT_READ=1 to run")
 class TestRealData(unittest.TestCase):
     def test_splits_load_with_expected_shapes(self):
         for name, n in (("train", 6400), ("validation", 1605), ("test", 2008)):
