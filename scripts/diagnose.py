@@ -1,7 +1,7 @@
 """Research prototype: diagnose ONE dermoscopic image with age, sex and site, and write an explained report.
 
 Usage (PowerShell, from the project root):
-  python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out runs\\my_case
+  python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out $env:TEMP\\my_case
 
 Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> a saved 15-member ensemble (mean probability)
 -> explanations (exact grouped Shapley values, occlusion, EigenCAM). The default ensemble is the P9 one
@@ -49,7 +49,9 @@ CAVEATS_V1 = [  # artifacts/attention_ensemble only: the one ensemble with a hel
     "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
     "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5), "
     "with metadata as recorded. With \"unknown\" recoded to missing (the default) it also scored 0.685 on test (P10, a "
-    "disclosed second use of the test split); with all metadata missing the test ensemble also scored 0.685.",
+    "post-hoc second use of the test split, so not a clean held-out estimate); in P5, with all metadata missing, it kept "
+    "balanced accuracy 0.685, but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 "
+    "(docs/results.md, P8 section C).",
     "Attention fusion was not shown to improve on the image-only model (H1 not supported).",
     "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
     "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
