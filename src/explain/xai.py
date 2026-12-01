@@ -51,7 +51,8 @@ def dino_tokens(model, px: torch.Tensor, batch: int = 8) -> np.ndarray:
 
 # ------------------------------------------------------------------ image explanations
 def eigencam(patch_tokens: np.ndarray, return_r: bool = False):
-    """(256, 768) patch tokens -> (16, 16) map in [0, 1] from the first principal component.
+    """(N, 768) patch tokens -> (g, g) map in [0, 1] from the first principal component, g = sqrt(N)
+    (16 x 16 at 224 px; 37 x 37 at 518 px).
 
     The SVD sign is arbitrary; it is fixed so the map correlates positively with the
     token norms. DINOv2's last_hidden_state is post-LayerNorm, so the norms vary little and
@@ -63,7 +64,10 @@ def eigencam(patch_tokens: np.ndarray, return_r: bool = False):
     r = float(np.corrcoef(proj, np.linalg.norm(patch_tokens, axis=1))[0, 1])
     if r < 0:
         proj = -proj
-    proj = proj.reshape(PATCH_GRID, PATCH_GRID)
+    g = int(round(np.sqrt(len(proj))))
+    if g * g != len(proj):
+        raise ValueError(f"{len(proj)} patch tokens do not form a square grid")
+    proj = proj.reshape(g, g)
     m = (proj - proj.min()) / (proj.max() - proj.min() + 1e-12)
     return (m, r) if return_r else m
 
@@ -73,12 +77,19 @@ def to_blocks(map16: np.ndarray) -> np.ndarray:
     return map16.reshape(GRID, 2, GRID, 2).mean(axis=(1, 3))
 
 
+def block_edges(size: int) -> list[int]:
+    """Pixel edges of the 8 x 8 occlusion grid for a square input of `size` px (rounded half up):
+    multiples of 28 at 224 px (2 x 2 DINOv2 patches); at 518 px the blocks are 64-65 px and not patch-aligned."""
+    return [(i * size * 2 + GRID) // (2 * GRID) for i in range(GRID + 1)]
+
+
 def occlude(px: torch.Tensor, blocks) -> torch.Tensor:
-    """Copy of one normalised image (3, 224, 224) with the given blocks set to 0 (the ImageNet mean)."""
+    """Copy of one normalised square image (3, S, S) with the given blocks set to 0 (the ImageNet mean)."""
     out = px.clone()
+    e = block_edges(px.shape[-1])
     for b in blocks:
         r, c = divmod(int(b), GRID)
-        out[:, r * BLOCK:(r + 1) * BLOCK, c * BLOCK:(c + 1) * BLOCK] = 0.0
+        out[:, e[r]:e[r + 1], e[c]:e[c + 1]] = 0.0
     return out
 
 
@@ -158,8 +169,9 @@ def coalition_value(head_proba, x_img: np.ndarray, x_clin: np.ndarray, bg_img: n
 
 # ------------------------------------------------------------------ rendering (Pillow only)
 def overlay(rgb224: np.ndarray, heat: np.ndarray, alpha: float = 0.45) -> np.ndarray:
-    """Blend a [0, 1] heat map (any grid) over an RGB uint8 224 x 224 image with a blue-red colour ramp."""
+    """Blend a [0, 1] heat map (any grid) over an RGB uint8 image (224 x 224 in P6) with a blue-red colour ramp."""
     from PIL import Image
-    h = np.asarray(Image.fromarray((np.clip(heat, 0, 1) * 255).astype(np.uint8)).resize((224, 224), Image.BILINEAR)) / 255.0
+    height, width = rgb224.shape[:2]
+    h = np.asarray(Image.fromarray((np.clip(heat, 0, 1) * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)) / 255.0
     colour = np.stack([h, 0.2 * np.ones_like(h), 1 - h], axis=-1) * 255
     return (alpha * colour + (1 - alpha) * rgb224).astype(np.uint8)

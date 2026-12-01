@@ -90,5 +90,24 @@ class TestExplainCase(unittest.TestCase):
             self.assertEqual(sorted(c for g in groups_for(ens.clin_names) for c in g), list(range(len(ens.clin_names))))
 
 
+class TestPipelineAndCaveats(unittest.TestCase):
+    def test_pipeline_caveats_and_features(self):
+        from src.explain.diagnose import V1_PIPELINE, caveats_for, image_features, p9_caveats, pipeline_for
+        self.assertEqual(pipeline_for({}), V1_PIPELINE)
+        v1 = ["P5 held-out: balanced accuracy 0.685"]
+        self.assertEqual(caveats_for({}, v1), v1)
+        p9 = p9_caveats(0.66, 0.639)
+        self.assertEqual(caveats_for({"caveats": p9}, v1), p9)
+        text = " ".join(p9)
+        self.assertNotIn("0.685", text)            # the P5 number is never attributed to a P9 ensemble
+        self.assertIn("No held-out test estimate", text)
+        tokens = np.random.default_rng(0).normal(size=(3, 1370, 768)).astype(np.float32)
+        self.assertEqual(image_features(tokens, "cls").shape, (3, 768))
+        f = image_features(tokens, "cls+patch_mean")
+        np.testing.assert_allclose(f[:, 768:], tokens[:, 1:].mean(1), rtol=1e-6)
+        with self.assertRaises(ValueError):
+            pipeline_for({"pipeline": {**V1_PIPELINE, "views": ["orig", "hflip"]}})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -120,5 +120,25 @@ class TestExactShapley(unittest.TestCase):
             coalition_value(head, x_img, x_clin, bg_img, bg_clin, [[0], [1]])
 
 
+class TestOtherSizes(unittest.TestCase):
+    """P9 prototype at 518 px: the grids follow the input; 224 px is unchanged (multiples of 28)."""
+
+    def test_eigencam_grid_from_token_count(self):
+        rng = np.random.default_rng(0)
+        self.assertEqual(eigencam(rng.normal(size=(37 * 37, 768))).shape, (37, 37))
+        with self.assertRaises(ValueError):
+            eigencam(rng.normal(size=(300, 768)))
+
+    def test_occlusion_edges(self):
+        from src.explain.xai import block_edges
+        self.assertEqual(block_edges(224), [28 * i for i in range(9)])
+        e = block_edges(518)
+        self.assertEqual((e[0], e[-1]), (0, 518))
+        px = torch.ones(3, 518, 518)
+        out = occlude(px, [63])
+        self.assertEqual(float(out[:, e[7]:, e[7]:].abs().sum()), 0.0)
+        self.assertEqual(int((out == 0).sum()), 3 * (518 - e[7]) ** 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,9 +3,12 @@
 Usage (PowerShell, from the project root):
   python scripts/diagnose.py --image path\\to\\ISIC_xxxxxxx.jpg --age 45 --sex male --site back --out runs\\my_case
 
-Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> the saved attention ensemble
-(artifacts/attention_ensemble, 15 members; mean probability) -> explanations (exact grouped Shapley values,
-occlusion, EigenCAM). Writes report.md, report.json and figure.png to a NEW folder (refuses to overwrite).
+Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> a saved 15-member ensemble (mean probability)
+-> explanations (exact grouped Shapley values, occlusion, EigenCAM). The default ensemble is the P9 one
+(artifacts/attention_maskaug_ensemble_p9: 518 px, CLS + patch mean, attention fusion with masking augmentation;
+development-CV estimate only). The P5 ensemble (224 px CLS, held-out tested) is --ensemble artifacts/attention_ensemble.
+The image pipeline and the caveats come from the ensemble's manifest.
+Writes report.md, report.json and figure.png to a NEW folder (refuses to overwrite).
 
 NOT A MEDICAL DEVICE. This is a research prototype trained on HAM10000 (dermoscopic images, 7 classes).
 Do not use it for clinical decisions. Do not run it on held-out test images: the test set was used once (P5).
@@ -26,16 +29,17 @@ import torch
 from PIL import Image, ImageDraw, ImageFont
 
 from src.baselines.image_baseline import CLASSES
-from src.explain.diagnose import PLAYERS, explain_case, prepare_metadata
+from src.explain.diagnose import PLAYERS, caveats_for, explain_case, image_features, pipeline_for, prepare_metadata
 from src.explain.xai import GRID, dino_tokens, load_dinov2, occlude, overlay
 from src.models.ensemble import Ensemble
 from src.training.trainer import predict_proba
 
-ENSEMBLE = ROOT / "artifacts" / "attention_ensemble"
+ENSEMBLE = ROOT / "artifacts" / "attention_maskaug_ensemble_p9"  # P9 default (user's decision, 2026-12-01)
+DEFAULT_224 = ({}, {"size": {"shortest_edge": 256}, "crop_size": {"height": 224, "width": 224}})
 NAMES = {"akiec": "actinic keratosis / intraepithelial carcinoma", "bcc": "basal cell carcinoma",
          "bkl": "benign keratosis-like lesion", "df": "dermatofibroma", "mel": "melanoma",
          "nv": "melanocytic nevus", "vasc": "vascular lesion"}
-CAVEATS = [
+CAVEATS_V1 = [  # artifacts/attention_ensemble only: the one ensemble with a held-out (P5) result
     "Research prototype; not a medical device and not for clinical decisions.",
     "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
     "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5), "
@@ -74,14 +78,15 @@ def recorded_metadata(image_id: str) -> pd.DataFrame:
     raise KeyError(image_id)
 
 
-def figure(rgb, eig, occ, phi, title, target):
+def figure(rgb, eig, occ, phi, title, target, crop=224):
     font = ImageFont.load_default(size=12)
     pos = np.clip(occ, 0, None)
     panels = [rgb, overlay(rgb, eig), overlay(rgb, pos / (pos.max() + 1e-12))]
     canvas = Image.new("RGB", (3 * 234 + 300, 300), "white")
     d = ImageDraw.Draw(canvas)
     d.text((4, 4), title, fill="black", font=font)
-    for j, (p, lab) in enumerate(zip(panels, ("image (224 crop)", "EigenCAM (class-agnostic)", f"occlusion for p({target})"))):
+    first = "image (224 crop)" if crop == 224 else f"image ({crop} crop, shown at 224)"
+    for j, (p, lab) in enumerate(zip(panels, (first, "EigenCAM (class-agnostic)", f"occlusion for p({target})"))):
         canvas.paste(Image.fromarray(p), (j * 234, 30))
         d.text((j * 234 + 4, 258), lab, fill="black", font=font)
     x0, mid, vmax = 3 * 234 + 10, 3 * 234 + 150, max(abs(v) for v in phi.values()) or 1.0
@@ -122,14 +127,23 @@ def main(argv=None) -> None:
         if value == "unknown":
             notes.append(f'{field} "unknown" was kept (--keep-unknown): it uses the trained "unknown" input, which pushes '
                          "the model towards nv (results.md P4-P6).")
+    pipe = pipeline_for(ens.manifest)
+    caveats = caveats_for(ens.manifest, CAVEATS_V1)
+    crop = int(pipe["crop"])
     proc, dino = load_dinov2()
     img = Image.open(a.image).convert("RGB")
-    px = proc(images=[img], return_tensors="pt")["pixel_values"][0]
+    px = proc(images=[img], return_tensors="pt", **pipe["processor_overrides"])["pixel_values"][0]
+    if tuple(px.shape) != (3, crop, crop):
+        sys.exit(f"processor gave {tuple(px.shape)}, expected (3, {crop}, {crop})")
     tokens = dino_tokens(dino, torch.stack([px] + [occlude(px, [b]) for b in range(GRID * GRID)]))  # same batching as P6
-    r = explain_case(ens, tokens[0, 0], tokens[1:, 0], tokens[0, 1:], meta)
+    feats = image_features(tokens, pipe["representation"])
+    r = explain_case(ens, feats[0], feats[1:], tokens[0, 1:], meta)
     target = CLASSES[r["predicted_index"]]
     image_id = a.image.stem
-    match_id, cls_diff = find_development_image(tokens[0, 0])
+    # development-image detection always uses the committed 224-px CLS (one extra 224-px pass for other pipelines)
+    cls224 = tokens[0, 0] if pipe["processor_overrides"] in DEFAULT_224 and pipe["representation"] == "cls" else \
+        dino_tokens(dino, proc(images=[img], return_tensors="pt")["pixel_values"])[0, 0]
+    match_id, cls_diff = find_development_image(cls224)
     check = None
     if cls_diff <= CLS_TOL:
         folds = pd.read_csv(DATA / "cv_folds.csv", usecols=["image_id", "fold"])
@@ -140,13 +154,21 @@ def main(argv=None) -> None:
                      "out-of-sample prediction.")
         rec = recorded_metadata(match_id)
         held_out = ens.members[(fold, 0)]
-        got = predict_proba(held_out, ens.member_inputs(fold, tokens[0, 0][None, :], rec))[0]
-        saved = pd.read_csv(ROOT / "runs" / "p3_fusion" / "attention" / "predictions.csv")
-        want = saved[(saved.seed == 0) & (saved.image_id == match_id)][[f"p_{c}" for c in CLASSES]].to_numpy()[0]
+        got = predict_proba(held_out, ens.member_inputs(fold, feats[0][None, :], rec))[0]
+        oof = ens.manifest.get("oof_predictions")
+        if oof:  # P9: the candidate's stored float32 out-of-fold probabilities
+            with np.load(ROOT / oof["file"], allow_pickle=False) as z:
+                m = (z["seed"] == 0) & (z["image_id"] == match_id)
+                want = z["proba"][m][0].astype(np.float64)
+            source = oof["file"]
+        else:  # the P5 ensemble: the saved P3 out-of-fold probabilities
+            saved = pd.read_csv(ROOT / "runs" / "p3_fusion" / "attention" / "predictions.csv")
+            want = saved[(saved.seed == 0) & (saved.image_id == match_id)][[f"p_{c}" for c in CLASSES]].to_numpy()[0]
+            source = "runs/p3_fusion/attention/predictions.csv"
         check = float(np.abs(got - want).max())
         status = "PASS" if check <= PROBA_TOL else "FAIL"
         notes.append(f"Consistency check {status}: with the recorded metadata, the held-out seed-0 member reproduces its "
-                     f"saved P3 probabilities to {check:.1e} (tolerance {PROBA_TOL:g}).")
+                     f"saved out-of-fold probabilities ({source}) to {check:.1e} (tolerance {PROBA_TOL:g}).")
         used = (meta["age"].iloc[0], meta["sex"].iloc[0], meta["localization"].iloc[0])
         recorded = (rec["age"].iloc[0], rec["sex"].iloc[0], rec["localization"].iloc[0])
         same = all((pd.isna(u) and pd.isna(v)) or u == v for u, v in zip(used, recorded))
@@ -160,6 +182,8 @@ def main(argv=None) -> None:
                      "test set was used once (P5) and this output is not an evaluation.")
     a.out.mkdir(parents=True)
     rgb = (np.clip(px.permute(1, 2, 0).numpy() * np.array([0.229, 0.224, 0.225]) + np.array([0.485, 0.456, 0.406]), 0, 1) * 255).astype(np.uint8)
+    if crop != 224:  # the figure layout shows 224-px panels
+        rgb = np.asarray(Image.fromarray(rgb).resize((224, 224), Image.BILINEAR))
     phi = {k: float(v) for k, v in r["shapley_predicted_class"].items()}
     occ_max = float(r["occlusion_map"].max())
     if occ_max < 0.01:
@@ -178,7 +202,7 @@ def main(argv=None) -> None:
     if unseen_site:
         labels["site"] = "site (not a training category: encoded by an 'unseen' input never seen in training)"
     figure(rgb, r["eigencam"], r["occlusion_map"], phi, f"{image_id}: predicted {target} ({r['probabilities'][r['predicted_index']]:.2f})",
-           target).save(a.out / "figure.png")
+           target, crop).save(a.out / "figure.png")
     order = np.argsort(-r["probabilities"])
     report = {"image": str(a.image), "metadata_used": {"age": meta["age"].iloc[0], "sex": meta["sex"].iloc[0], "site": meta["localization"].iloc[0]},
               "metadata_entered": {"age": a.age, "sex": a.sex, "site": a.site},
@@ -186,7 +210,8 @@ def main(argv=None) -> None:
               "member_sd": {CLASSES[i]: float(r["member_sd"][i]) for i in order},
               "shapley_predicted_class": phi, "shapley_baseline_predicted_class": float(r["shapley_baseline"][r["predicted_index"]]),
               "shapley_efficiency_gap": r["efficiency_gap"], "occlusion_max_drop": occ_max,
-              "eigencam_sign_r": float(r["eigencam_sign_r"]), "notes": notes, "caveats": CAVEATS,
+              "eigencam_sign_r": float(r["eigencam_sign_r"]), "notes": notes, "caveats": caveats,
+              "ensemble": str(a.ensemble), "pipeline": pipe,
               "development_consistency_check_max_abs_diff": check, "ensemble_manifest_commit": ens.manifest["environment"]["git_commit"]}
     (a.out / "report.json").write_text(json.dumps(report, indent=2, default=float), encoding="utf-8")
     lines = [f"# Diagnosis report (research prototype): {image_id}", "",
@@ -201,11 +226,11 @@ def main(argv=None) -> None:
     lines += [f"- {labels[k]}: {v:+.3f}" for k, v in phi.items()]
     lines += ["", f"Largest single-block occlusion drop: {occ_max:.4f}. EigenCAM sign strength |r|: {abs(r['eigencam_sign_r']):.2f}."]
     lines += ["", "![explanations](figure.png)", "",
-              "The figure shows the 224 x 224 crop the model sees, EigenCAM (class-agnostic) and the occlusion map "
+              f"The figure shows the {crop} x {crop} crop the model sees (displayed at 224 x 224), EigenCAM (class-agnostic) and the occlusion map "
               f"(blocks whose greying-out lowers p({target}) most are hottest).", ""]
     if notes:
         lines += ["**Notes**", ""] + [f"- {n}" for n in notes] + [""]
-    lines += ["**Caveats**", ""] + [f"- {c}" for c in CAVEATS]
+    lines += ["**Caveats**", ""] + [f"- {c}" for c in caveats]
     (a.out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:3]))
     print("Report written to", a.out)

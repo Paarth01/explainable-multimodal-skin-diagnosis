@@ -47,6 +47,51 @@ def prepare_metadata(age, sex, site, keep_unknown: bool = False) -> tuple[pd.Dat
     return pd.DataFrame({"age": [age], "sex": [sex], "localization": [site]}), notes
 
 
+V1_PIPELINE = {"crop": 224, "processor_overrides": {}, "representation": "cls", "views": ["orig"]}  # attention_ensemble
+
+
+def pipeline_for(manifest: dict) -> dict:
+    """The image pipeline an ensemble was trained with. Ensembles saved before P9 have no "pipeline" entry: they use
+    the committed 224-px CLS features (V1_PIPELINE)."""
+    p = manifest.get("pipeline", V1_PIPELINE)
+    if p["representation"] not in ("cls", "cls+patch_mean") or p["views"] != ["orig"]:
+        raise ValueError(f"unsupported pipeline {p}")
+    return p
+
+
+def caveats_for(manifest: dict, v1_caveats: list[str]) -> list[str]:
+    """Report caveats: the ensemble's own (P9 manifests carry them) or, for the P5 ensemble, the v1 list, which is
+    the only one that quotes the P5 held-out result."""
+    return list(manifest["caveats"]) if "caveats" in manifest else list(v1_caveats)
+
+
+def p9_caveats(balanced_accuracy: float, macro_f1: float) -> list[str]:
+    """Caveats stored in the P9 ensemble's manifest. They never quote the P5 held-out result, which belongs to the
+    earlier 224-px ensemble; the numbers given are the Stage C development-CV estimate (single models)."""
+    return [
+        "Research prototype; not a medical device and not for clinical decisions.",
+        "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
+        "No held-out test estimate exists for this ensemble: it was built in P9, after the test set had been used once "
+        "(P5), and was never evaluated on it. Development cross-validation estimate of the P9 procedure for this arm "
+        f"(single models): balanced accuracy {balanced_accuracy:.3f}, macro-F1 {macro_f1:.3f} (docs/results.md, P9). "
+        "The P5 held-out result belongs to the earlier 224-px ensemble.",
+        "Attention fusion was not shown to improve on the image-only model (H1 not supported in P3, P5 or P9).",
+        "Trained with masking augmentation, so missing sex or site (including \"unknown\" recoded as missing) are inputs "
+        "it has seen in training.",
+        "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
+        "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
+        "Occlusion uses grey blocks the model never saw in training; maps are nearly flat for very confident predictions. "
+        "The P6 faithfulness checks were run on the 224-px P3 model; the 518-px explanations were not re-tested.",
+    ]
+
+
+def image_features(tokens: np.ndarray, representation: str) -> np.ndarray:
+    """(B, T, 768) last_hidden_state -> (B, D) model input: CLS, or [CLS, mean of the patch tokens] (P9)."""
+    if representation == "cls":
+        return tokens[:, 0]
+    return np.concatenate([tokens[:, 0], tokens[:, 1:].mean(axis=1)], axis=1)
+
+
 def groups_for(names: list[str]) -> list[list[int]]:
     idx = {n: i for i, n in enumerate(names)}
     return [[idx["age_scaled"], idx["age_reliable"]],
@@ -55,7 +100,8 @@ def groups_for(names: list[str]) -> list[list[int]]:
 
 
 def explain_case(ens, cls_full: np.ndarray, cls_occluded: np.ndarray, patch_tokens: np.ndarray, meta: pd.DataFrame) -> dict:
-    """cls_full (D,), cls_occluded (64, D) raw CLS embeddings, patch_tokens (256, D), meta: one raw row."""
+    """cls_full (D,), cls_occluded (64, D) raw image features (CLS, or CLS + patch mean for P9), patch_tokens (N, 768)
+    of the unoccluded image, meta: one raw row."""
     member_p = ens.member_proba(cls_full[None, :], meta)
     stack = np.stack([p[0] for p in member_p.values()])  # (15, 7)
     proba = stack.mean(0)
