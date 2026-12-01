@@ -59,15 +59,36 @@ def pipeline_for(manifest: dict) -> dict:
     return p
 
 
+STORED_NO_TEST_CAVEAT = "No held-out test estimate exists for this ensemble"  # stored in the P9 manifest before P10
+P10_TEST_CAVEAT = (
+    "Test result (P10; docs/results.md): balanced accuracy 0.711 [0.665, 0.760], macro-F1 0.694 [0.645, 0.734], with "
+    "metadata as recorded; with \"unknown\" recoded to missing (the default) 0.711 and 0.693. It comes from the P10 "
+    "comparison that kept this ensemble as the default, on a post-hoc second use of the HAM10000 test split, so it is not "
+    "a clean held-out estimate. The test could not show whether this ensemble is better than the P5 ensemble "
+    "(inconclusive; +0.018 of the +0.026 balanced-accuracy difference was the arm difference already seen on this test "
+    "split in P5). The project's pre-registered held-out result (P5) belongs to the earlier 224-px ensemble.")
+
+
 def caveats_for(manifest: dict, v1_caveats: list[str]) -> list[str]:
     """Report caveats: the ensemble's own (P9 manifests carry them) or, for the P5 ensemble, the v1 list, which is
-    the only one that quotes the P5 held-out result."""
-    return list(manifest["caveats"]) if "caveats" in manifest else list(v1_caveats)
+    the only one that quotes the P5 held-out result. The P9 manifest's stored "no held-out test estimate" caveat
+    predates P10 and is replaced by the P10 result, keeping the development-CV estimate it carried (from the
+    manifest); the artifact itself is never edited."""
+    if "caveats" not in manifest:
+        return list(v1_caveats)
+    replacement = P10_TEST_CAVEAT
+    dev = manifest.get("development_cv_estimate")
+    if dev:
+        replacement += (" Development cross-validation estimate of the P9 procedure for this arm (single models, metadata "
+                        f"as recorded): balanced accuracy {dev['balanced_accuracy']:.3f}, macro-F1 {dev['macro_f1']:.3f} "
+                        "(docs/results.md, P9).")
+    return [replacement if c.startswith(STORED_NO_TEST_CAVEAT) else c for c in manifest["caveats"]]
 
 
 def p9_caveats(balanced_accuracy: float, macro_f1: float) -> list[str]:
-    """Caveats stored in the P9 ensemble's manifest. They never quote the P5 held-out result, which belongs to the
-    earlier 224-px ensemble; the numbers given are the Stage C development-CV estimate (single models)."""
+    """Caveats stored in the P9 ensemble's manifest on 2026-12-01, before P10 (caveats_for replaces the test caveat).
+    They never quote the P5 held-out result, which belongs to the earlier 224-px ensemble; the numbers given are the
+    Stage C development-CV estimate (single models)."""
     return [
         "Research prototype; not a medical device and not for clinical decisions.",
         "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",

@@ -20,3 +20,5 @@ They are supporting records only. Every reported number comes from the `results.
 Not copied, because the committed records already contain them: the P5 console output (`runs/p5_test/attempt_1/log.txt`; the working copy only added the shell's exit status) and the full P6 log (`runs/p6_xai/log.txt`, byte-identical).
 
 **P9 logs, written directly by their runners (not copied):** `p9_extract.log` (feature extraction), `p9_runs.log` (A0, factorial, analysis; it includes the lines of the experiment interrupted at about 05:01, re-run from the start) and `p9_stage_d.log` (the prototype ensemble's gate).
+
+**P10 logs, written directly by their scripts (not copied):** `data/processed/HAM10000/image_features/p10_test/extract_log.txt` (test-feature extraction) and `runs/p10_test/attempt_1/log.txt` (the single P10 run).

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,8 @@ from src.models.ensemble import Ensemble, save_ensemble
 from src.models.fusion import FusionNet
 from src.preprocessing.clinical_preprocessor import ClinicalPreprocessor
 from src.training.trainer import predict_proba
+
+ROOT = Path(__file__).resolve().parents[1]
 
 META = pd.DataFrame({"age": [30.0, 45.0, np.nan, 60.0, 0.0, 75.0],
                      "sex": ["male", "female", "unknown", "male", "female", "male"],
@@ -96,12 +99,22 @@ class TestPipelineAndCaveats(unittest.TestCase):
         self.assertEqual(pipeline_for({}), V1_PIPELINE)
         v1 = ["P5 held-out: balanced accuracy 0.685"]
         self.assertEqual(caveats_for({}, v1), v1)
-        p9 = p9_caveats(0.66, 0.639)
-        self.assertEqual(caveats_for({"caveats": p9}, v1), p9)
+        p9 = p9_caveats(0.66, 0.639)  # as stored in the P9 manifest before P10
         text = " ".join(p9)
         self.assertNotIn("0.685", text)            # the P5 number is never attributed to a P9 ensemble
         self.assertIn("No held-out test estimate", text)
         self.assertIn("recoding of \"unknown\" to missing was not evaluated for this ensemble", text)
+        # the report replaces the stored test caveat with the P10 result; the real artifact's caveat triggers it
+        stored = json.loads((ROOT / "artifacts" / "attention_maskaug_ensemble_p9" / "manifest.json").read_text(encoding="utf-8"))
+        for manifest in ({"caveats": p9}, stored):
+            shown = caveats_for(manifest, v1)
+            self.assertEqual(len(shown), len(manifest["caveats"]))
+            shown_text = " ".join(shown)
+            self.assertNotIn("No held-out test estimate", shown_text)
+            self.assertIn("Test result (P10", shown_text)
+            self.assertIn("+0.018", shown_text)  # every C1 claim discloses the arm difference already seen in P5
+            self.assertNotIn("0.685", shown_text)
+        self.assertIn("balanced accuracy 0.660, macro-F1 0.639", " ".join(caveats_for(stored, v1)))  # kept from the manifest
         from src.explain.diagnose import missing_label
         self.assertIn("seen in training", missing_label("sex", 0.25))
         self.assertIn("never saw", missing_label("sex", 0.0))

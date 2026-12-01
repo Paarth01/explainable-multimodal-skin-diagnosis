@@ -41,6 +41,13 @@ Recorded 2026-11-28, at baseline commit `524658b`. This file records where the e
 - **Gate.** The 224-px original-view CLS reproduced the committed `dinov2_{train,validation}_embeddings.npy` exactly (largest difference 0.0 on all 8,005 rows).
 - **Kept locally only.** The raw arrays of the three flip views are gitignored. Their manifests and indexes are committed, and so is the mean of the four 224-px views (original + three flips), used by F2.
 
+## P10 test features (2026-12-01)
+
+- **Extracted by** `scripts/extract_p10_test_features.py` at the `p10-approved` commit `574c1b2`, after the owner's final go-ahead, with the same pinned revision and weights, batch size 2 and 4 threads. Committed in `fb75935`.
+- **Label-free.** The image list came from `dinov2_test_index.csv` (SHA-256 `3ab49d70…`), read with usecols row_index, image_id, sha256. Every image matched its recorded SHA-256.
+- **Files.** `data/processed/HAM10000/image_features/p10_test/`: units s256c224 and s518c518, view orig, 2,008 rows each. Hashes, settings and code hashes are in each manifest; the console log is `extract_log.txt` in the same folder.
+- **Gate.** The 224-px CLS reproduced the committed `dinov2_test_embeddings.npy` exactly (largest difference 0.0 on all 2,008 rows).
+
 ## CNN image features (P3b, 2026-11-28)
 
 | Item | ResNet-50 | EfficientNet-B0 |

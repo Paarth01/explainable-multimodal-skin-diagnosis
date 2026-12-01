@@ -3,13 +3,14 @@
 Every number here comes from a saved run under `runs/`.
 - **Which data each phase uses.**
   - P2–P4 and P7 are cross-validation results on the development pool (train + validation, 8,005 images).
-  - The held-out test split was used **exactly once**, in P5 (tag `p5-approved`, `runs/p5_test/attempt_1/`), and must never be used again.
+  - The held-out test split was used in P5 (tag `p5-approved`, `runs/p5_test/attempt_1/`), the project's pre-registered held-out result, and a second and final time in P10 (tag `p10-approved`, `runs/p10_test/attempt_1/`), a disclosed post-hoc comparison of the two prototype ensembles. It is not used again.
   - P6 explains development data only.
   - P8 analyses development data and the stored P5 results. It reads no test labels and re-evaluates nothing on test.
   - P9 (the improvement study) is development cross-validation only. Its new features were extracted for the 8,005 development images only.
-- **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, P7 in `sensitivity.json`, and P8 in its `results.json`.
-- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P9 conclusions.
-- **Phase-time wording.** Run descriptions such as "no test-set numbers exist yet" or "the test split is untouched" (P2–P4) describe the state when that phase ran. The test set was used later, once, in P5.
+  - P10 evaluated the P9 prototype ensemble on the test split. Its test features were extracted without reading labels.
+- **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, P7 in `sensitivity.json`, P8 in its `results.json`, and P10 in `runs/p10_test/attempt_1/environment.json`.
+- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P10 conclusions.
+- **Phase-time wording.** Run descriptions such as "no test-set numbers exist yet" or "the test split is untouched" (P2–P4) describe the state when that phase ran. The test set was used later, in P5, and a second time in P10. Likewise, the P6, P7 and P9 plans' statements that the test set was used once (P5) or is spent, the P9 plan's commitment that no P9 model is evaluated on test (P10 departed from it; p10_test_protocol.md §0), and P9's statements that its ensemble has no held-out result all predate P10.
 
 ## Summary: synopsis objectives and expected outcomes
 
@@ -25,14 +26,15 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | H1 (pre-registered): attention fusion vs image-only and concatenation | Not supported: inconclusive in all 3 comparisons, in CV and on test | Test balanced accuracy 0.685 (attention), 0.685 (image-only), 0.701 (concatenation) | P3; P5 family A |
 | Objective 6 (pre-registered): vs ResNet-50 and EfficientNet-B0 | Partly supported | CV: improvement over both. Test: improvement over ResNet-50 (+0.072), inconclusive against EfficientNet-B0 (+0.049). The gain comes mainly from the backbone. | P3b; P5 family B |
 | H2 (extension, pre-registered): reliability conditioning beyond masking augmentation | Not confirmed: inconclusive in all 3 metadata states | — | P4; P5 family C |
-| Expected Outcome 1: operational prototype | Delivered as a research prototype (`scripts/diagnose.py`); not a medical device. Default ensemble since P9: the 518-px P9 ensemble (development-CV estimate only, no held-out result); the P5 ensemble remains available | Demos in `runs/prototype_demo/` (P5 ensemble) and `runs/prototype_demo_p9/` (P9 ensemble) | README.md "Single-case prototype"; P9 Stage D |
+| Expected Outcome 1: operational prototype | Delivered as a research prototype (`scripts/diagnose.py`); not a medical device. Default ensemble since P9: the 518-px P9 ensemble (tested in P10, a post-hoc second use of the test split: balanced accuracy 0.711, from the P10 comparison that kept it as the default, on a test split used for the second time; not a clean held-out estimate; inconclusive against the P5 ensemble, and +0.018 of the +0.026 balanced-accuracy difference was already seen on this test split in P5); the P5 ensemble remains available | Demos in `runs/prototype_demo/` (P5 ensemble) and `runs/prototype_demo_p9/` (P9 ensemble); both predate P10 | README.md "Single-case prototype"; P9 Stage D; P10 |
 | Expected Outcome 2: image-only / metadata-only / fused ablation | Done, with the backbone and recipe fixed | Test balanced accuracy: metadata-only 0.338, image-only 0.685. Every image-based model is far above metadata-only; fusion adds no shown gain over image-only. | P3; P5; P8 §B |
 | Expected Outcome 3: metrics and significance tests against the CNN baselines | Done: corrected resampled t-test (CV) and lesion-grouped paired bootstrap (test) | Per-class precision / recall / F1 against the baselines in P8 §A and §C | P3b; P5; P8 |
 | Expected Outcome 4: case studies | Done | 7 case figures combining image explanations with grouped Shapley values | P8 §G |
 | Expected Outcome 5: a definitive yes/no on fusion | The answer is "not shown"; equivalence within ±0.02 was not established either | — | P5 "Final status" |
 | Age 0 treated as missing (pre-registered sensitivity analysis) | All 3 H1 decisions unchanged (weak evidence: all were already inconclusive) | — | P7 |
-| P9 improvement study (post-hoc, development CV) | Both pre-registered decisions inconclusive; estimated changes of +0.034 to +0.046 (balanced accuracy and macro-F1, attention and concat), mainly from 518-px input (exploratory) | Proposed model: balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648; not held-out tested | P9 |
-| The prototype's default recoding of "unknown" (post-hoc) | For the P5 ensemble: removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural records; not evaluated for the default P9 ensemble | Out-of-fold, development only | P8 addendum |
+| P9 improvement study (post-hoc, development CV) | Both pre-registered decisions inconclusive; estimated changes of +0.034 to +0.046 (balanced accuracy and macro-F1, attention and concat), mainly from 518-px input (exploratory) | Proposed model: balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648; not held-out tested (P10 tested only the attention_maskaug prototype ensemble) | P9 |
+| P10 second test-set evaluation (post-hoc, second use of the test split) | Inconclusive: the test could not show which prototype ensemble is better | P9 − P5 ensemble: balanced accuracy +0.026 [−0.008, +0.060], macro-F1 +0.015 [−0.020, +0.049]; +0.018 of the balanced-accuracy difference was already known from P5 | P10 |
+| The prototype's default recoding of "unknown" (post-hoc) | For the P5 ensemble: removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural development records. On test (P10, 48 affected images) it changed neither prototype ensemble's balanced accuracy or macro-F1 by more than 0.001 | Out-of-fold on development (P8 addendum); descriptive on test (P10, second use of the test split) | P8 addendum; P10 |
 
 ## Figures and tables index
 
@@ -57,6 +59,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | Accuracy, precision, per-class P/R/F1 (including against the baselines), metadata-only, stored test metrics, per-source results, melanoma sensitivity at fixed specificity, natural records, case studies | P8 §A–G |
 | The prototype's recoding on natural records; melanomas imaged in two sources | P8 addendum |
 | Improvement study: feature sets, recipes, nested selection, operating points, the P9 prototype | P9 |
+| Second test-set evaluation: the P9 vs the P5 prototype ensemble | P10 |
 
 ## Protocol (applies to every experiment)
 
@@ -1685,11 +1688,11 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 | Per-run checkpoints and `configs/` folder | Configurations are stored inside each `results.json`. Models were rebuilt by bit-exact retraining; the proposed ensemble is saved (`artifacts/attention_ensemble/`, 2026-11-29), and since P9 also the prototype-arm ensemble (`artifacts/attention_maskaug_ensemble_p9/`, 2026-12-01). |
 | `torch.use_deterministic_algorithms` | Not used. Determinism was shown empirically: every rebuild reproduced the saved predictions bit for bit. |
 | `docs/experiment_protocol.md` | Not written as a separate file. The pre-registrations are inline in this document, and the P5 protocol is in `p5_test_protocol.md`. |
-| Fine-tuning, 518 px input | Fine-tuning not run (CPU only); see synopsis_errata.md C1 and C6. 518-px frozen DINOv2 features were run in P9, in development CV only. |
+| Fine-tuning, 518 px input | Fine-tuning not run (CPU only); see synopsis_errata.md C1 and C6. 518-px frozen DINOv2 features were run in P9, in development CV only; P10 (a post-hoc second use of the test split) extracted 518-px test features and evaluated the P9 prototype ensemble on test. |
 | Matched-capacity fusion arms | Partly. attention_noclin is a same-capacity, no-metadata control for attention (P3); there is none for concat or gated. Listed as a limitation in README.md. |
 | Visual inspection of near-duplicate pairs | Not done; it is a team action. |
 | Per-feature degradation at 25 / 50 / 75% (E7) | Partly. P4 degraded age, sex and site jointly at 25 / 50 / 75 / 100% (12 conditions), and one field at a time only at 100% (7 conditions; 19 in all). |
-| The prototype's default recoding of "unknown" as missing (not in the audit plan; open item) | Not evaluated on test. Evaluated out-of-fold on the naturally incomplete development records in the P8 addendum (added 2026-11-30), for the P5 ensemble only; not evaluated for the P9 ensemble. |
+| The prototype's default recoding of "unknown" as missing (not in the audit plan; open item) | Evaluated out-of-fold on the naturally incomplete development records in the P8 addendum (added 2026-11-30), for the P5 ensemble only; not evaluated on test in P5. P10 evaluated it on test for both prototype ensembles (exploratory; a second use of the test split; 48 affected images). |
 
 ## P8 addendum: plan (written 2026-11-30, before the run; post-hoc and descriptive)
 
@@ -1769,7 +1772,7 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 
 ### What can and cannot be concluded
 
-- The prototype's default recoding trades nv and bkl recall for less "unknown ⇒ nv" bias. It was evaluated out-of-fold on 196 development records only, and not on test.
+- The prototype's default recoding trades nv and bkl recall for less "unknown ⇒ nv" bias. It was evaluated out-of-fold on 196 development records only, and not on test. (P10 later evaluated it on test, descriptively; see P10.)
 - The within-lesion comparison supports, but cannot establish, a source effect behind the vidir_molemax melanoma misses (P8 §D).
 - Both analyses are post-hoc and descriptive, and change no pre-registered conclusion.
 
@@ -1782,6 +1785,7 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 
 **What this study cannot do.** The test set was used once, in P5, and is spent.
 - No P9 model is evaluated on it, and no test-partition features are extracted. P5 remains the project's held-out result.
+  - *Later (2026-12-01): P10 departed from this commitment by the owner's decision; see p10_test_protocol.md §0 and P10.*
 - P9 numbers are development cross-validation estimates and are always labelled as such. The prototype states that a P9 ensemble has no held-out result.
 - A new held-out claim needs an external dataset (Stage E: optional, planned and approved separately).
 
@@ -2130,7 +2134,7 @@ The best value in this table is optimistically biased (winner's curse) and is no
   - The fixed configuration's own CV score is optimistic, because every fold served as an inner selection fold, so it is not quoted.
   - The 15-member ensemble has no out-of-fold estimate.
 - **Cost.** A report takes about 2.8 min on this laptop (65 DINOv2 passes at 518 px plus one at 224 px), against about 50 s with the P5 ensemble (both measured from the gaps between consecutive demo reports; the plan's 2 min and 18 s assumed the probe speed).
-- **Demos** (`runs/prototype_demo_p9/`). These are the same development images and arguments as `runs/prototype_demo/`. They are in-sample, because 9 of the 15 members trained on each image.
+- **Demos** (`runs/prototype_demo_p9/`). These are the same development images and arguments as `runs/prototype_demo/`. They predate P10, so their test caveat is superseded by the P10 result in reports generated now. They are in-sample, because 9 of the 15 members trained on each image.
 
   | Case (true class mel) | P9 ensemble | P5 ensemble | Consistency check |
   |---|---|---|---|
@@ -2164,3 +2168,91 @@ The best value in this table is optimistically biased (winner's curse) and is no
    - The gain for 15-member ensembles is not known. The 3-seed proxy gained about 0.03 to 0.04 in balanced accuracy.
    - The changes are frozen-feature changes; fine-tuning stayed out of scope.
 7. **The prototype** is now the P9 ensemble (518 px, masking augmentation), with the caveats above. P5 remains the project's only held-out result.
+   - *Later (P10, 2026-12-01):* the P9 ensemble was evaluated on the test split in a disclosed, pre-registered second use. P5 remains the pre-registered held-out result.
+
+## P10 — Second test-set evaluation: results (`runs/p10_test/attempt_1/`; protocol and code `p10-approved` = `574c1b2`; test features `fb75935`; raw record `3c0bd5b`)
+
+**This is a post-hoc second use of the test split, decided by the project owner on 2026-12-01 and pre-registered in `docs/p10_test_protocol.md`.** P5 remains the project's pre-registered held-out result; its verdicts are not revised. The test split is not used again (D3).
+
+**How the compared ensemble was chosen.** The P9 feature set and recipe (F5_R4) were chosen on development data only. The arm (attention_maskaug) was pre-declared in the P9 plan on 2026-11-30, after the P5 test results were known. The stated reason was development-based: the prototype recodes "unknown" to missing, and only masking-augmented models were trained on missing inputs; in development the two arms differed by −0.001 balanced accuracy. Still, on the P5 test this arm already had the highest clean balanced accuracy of the 12 arms (0.704), so the P9 ensemble's test numbers inherit that selection (protocol §0).
+
+### Run record
+
+- **Approval.** The protocol was approved on 2026-12-01 (`cfa146d`); code `f0b578b`, review fixes `28eb260`, dry-run records and the `p10-approved` tag `574c1b2`. The owner gave the final go-ahead the same day, before any test image was read.
+- **Test features** (`scripts/extract_p10_test_features.py`, 11:44–13:15). The label-free image list came from the pinned test index (usecols row_index, image_id, sha256); all 2,008 images matched their recorded SHA-256.
+  - s256c224: 14 min (0.42 s/image). Its CLS reproduced the committed `dinov2_test_embeddings.npy` with maximum difference 0.0 on all 2,008 rows.
+  - s518c518: 77 min (2.29 s/image).
+- **Runner** (`scripts/run_p10_test.py`, 13:15:51–13:15:57, one attempt). Before any label was read: G1 (all 15 P9 members reproduce their stored development predictions; largest difference 0.0), G2 (P5 lock and results intact), G3 (the saved P5 ensemble reproduces P5's 15 locked member predictions exactly; largest difference 0.0) and G4 (feature provenance; CLS gate recomputed: 0.0). Prediction lock SHA-256 `c1e3568c4565cdb5…`. After the labels were read, R1 reproduced P5's published balanced accuracy and macro-F1 (estimates and CIs) exactly.
+- **Departures from the protocol after the tag:** none. Procedural wording corrected before the tag is listed in the protocol's status line. From the protocol commit until the prediction lock, the test suite was run only with `TestRealData` excluded (protocol §6.5).
+
+### Primary comparison C1: P9 ensemble − P5 ensemble (clean test data; 2,008 images, 1,494 lesions; B = 5,000 lesion-level resamples, P5's seed)
+
+| Comparison | Balanced accuracy | p | Macro-F1 | p | Decision |
+|---|---|---|---|---|---|
+| C1 = M_P9 − M_P5 | +0.026 [−0.008, +0.060] | 0.136 | +0.015 [−0.020, +0.049] | 0.384 | **inconclusive** |
+
+**Fixed wording (protocol §8):** The test could not show which ensemble is better: +0.026 [−0.008, +0.060] balanced accuracy, +0.015 [−0.020, +0.049] macro-F1. C1 includes an arm difference already observed on this test split in P5 (attention_maskaug − attention: +0.018 balanced accuracy, −0.000 macro-F1).
+
+**Decomposition** (exact: same images and resamples; identity error 0.0):
+
+| Term | Balanced accuracy | Macro-F1 | New on this test split? |
+|---|---|---|---|
+| M_P5m − M_P5 (arm: masking augmentation, 224 px) | +0.018 [−0.001, +0.040] | −0.000 [−0.022, +0.022] | No: the point estimate follows from P5's per-arm results (0.704 vs 0.685; 0.678 vs 0.678); the paired CI is computed here from P5's locked predictions |
+| C2 = M_P9 − M_P5m (the P9 pipeline: 518-px features, recipe R4) | +0.007 [−0.023, +0.037] | +0.016 [−0.018, +0.048] | Yes |
+| Sum = C1 | +0.026 | +0.015 | |
+
+Terms are rounded separately. Unrounded: +0.0183 + 0.0072 = +0.0256 (balanced accuracy); −0.0003 + 0.0155 = +0.0153 (macro-F1).
+
+**Rule D2:** keep M_P9. C1 is "inconclusive" with neither metric significant, so the default stays the P9 ensemble. This is a status-quo rule; keeping the P9 ensemble is not evidence that it is better.
+
+### Secondary results (closed list; exploratory, uncorrected; they cannot change the verdict)
+
+**Per model, clean test data** (ensemble values; ECE and Brier are *ensemble calibration*, not comparable with development values):
+
+| Model | Balanced accuracy | Macro-F1 | Accuracy | Macro AUROC | ECE | Brier | Melanoma recall |
+|---|---|---|---|---|---|---|---|
+| M_P9 (P9 ensemble, 518 px) | 0.711 [0.665, 0.760] | 0.694 [0.645, 0.734] | 0.813 | 0.962 | 0.042 | 0.258 | 0.629 [0.544, 0.714] |
+| M_P5 (P5 ensemble, 224 px) | 0.685 [0.637, 0.736] | 0.678 [0.630, 0.721] | 0.793 | 0.959 | 0.048 | 0.287 | 0.633 [0.548, 0.716] |
+| M_P5m (P5 attention_maskaug, 224 px) | 0.704 [0.657, 0.752] | 0.678 [0.630, 0.720] | 0.787 | 0.958 | 0.035 | 0.297 | 0.662 [0.584, 0.739] |
+
+Per-class recall (df n = 25 and vasc n = 31 are not interpreted):
+
+| Model | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| M_P9 | 0.592 | 0.757 | 0.714 | 0.440 | 0.629 | 0.877 | 0.968 |
+| M_P5 | 0.521 | 0.696 | 0.742 | 0.480 | 0.633 | 0.853 | 0.871 |
+| M_P5m | 0.592 | 0.722 | 0.685 | 0.520 | 0.662 | 0.841 | 0.903 |
+
+Per-class recall CIs and the three confusion matrices are in `runs/p10_test/attempt_1/results.json` (`secondary.per_model_clean`).
+
+**The prototype's input setting** (sex or site "unknown" recoded to missing; 48 of the 2,008 test images are affected):
+
+| Model | Balanced accuracy | Macro-F1 |
+|---|---|---|
+| M_P9 | 0.711 [0.665, 0.759] | 0.693 [0.644, 0.734] |
+| M_P5 | 0.685 [0.637, 0.736] | 0.678 [0.629, 0.721] |
+| M_P9 − M_P5 | +0.025 [−0.009, +0.060] (p 0.143) | +0.015 [−0.020, +0.049] (p 0.388) |
+
+**Member level, fold by fold** (secondary 4; descriptive, exploratory; not a test of the ensembles): the 5 fold-level member differences, same outer fold, averaged over seeds.
+
+| Comparison | Metric | Fold 0 | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Same sign as the ensemble |
+|---|---|---|---|---|---|---|---|
+| C1 | Balanced accuracy | +0.028 | +0.054 | +0.033 | +0.024 | +0.009 | 5/5 |
+| C1 | Macro-F1 | +0.039 | +0.043 | +0.049 | +0.038 | +0.022 | 5/5 |
+| C2 | Balanced accuracy | +0.006 | +0.040 | +0.030 | +0.029 | +0.015 | 5/5 |
+| C2 | Macro-F1 | +0.018 | +0.042 | +0.057 | +0.053 | +0.018 | 5/5 |
+
+**Member level** (mean ± SD of the 15 members; single models, not the ensembles):
+- M_P9: balanced accuracy 0.685 ± 0.022, macro-F1 0.663 ± 0.021;
+- M_P5: balanced accuracy 0.655 ± 0.015, macro-F1 0.625 ± 0.015.
+
+### What can and cannot be concluded
+
+1. **The test could not show which ensemble is better.** C1 is "inconclusive" (+0.026 [−0.008, +0.060] balanced accuracy, +0.015 [−0.020, +0.049] macro-F1). No model is called better from the point estimates.
+2. **Most of C1's balanced-accuracy difference was already known.** +0.018 of the +0.026 is the arm difference whose two parts P5 had already published for this test split (the arm was declared after those results; see above). The new information, C2, is +0.007 balanced accuracy and +0.016 macro-F1 (exploratory, uncorrected), both with CIs that include 0. For reference only, P9's development-CV analogue (single models of a selection procedure, stated in the protocol as an expectation and not comparable with test ensembles) was +0.030 [−0.036, +0.095] balanced accuracy and +0.046 [−0.015, +0.108] macro-F1.
+3. **The direction is consistent at member level** (secondary 4; descriptive): in every outer fold the P9 members scored higher than the P5 members on both metrics. This describes training variability for these single models; it is not a test of the ensembles.
+4. **Descriptively**, the P9 ensemble had higher accuracy (0.813 vs 0.793) and lower ensemble ECE (0.042 vs 0.048); bkl recall was lower (0.714 vs 0.742) and melanoma recall about the same (0.629 vs 0.633).
+5. **The prototype's recoding** affects 48 test images and changed neither ensemble's balanced accuracy or macro-F1 by more than 0.001.
+6. **The prototype default stays the P9 ensemble** (rule D2). Its test numbers above come from the comparison that kept it, on a test split used for the second time, so they are not a clean held-out estimate. Reports generated now show the P10 result (`caveats_for`, `src/explain/diagnose.py`); the committed demo reports in `runs/prototype_demo*/` predate P10, so their test caveats are superseded (the records are not edited).
+7. **Scope** (as P5): frozen features, CPU only; lesion-grouped, not patient-grouped, splits; one test split from the same distribution; no external validation.
+8. **Only the ensemble choice follows from P10** (rule D2). Any later change informed by these results is test-informed, must be labelled so, and cannot be evaluated on this test split.

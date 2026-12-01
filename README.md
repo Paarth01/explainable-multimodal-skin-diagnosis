@@ -15,7 +15,7 @@ Every result in this README comes from a committed run under `runs/` and is repo
 
 ## Results at a glance
 
-**Held-out test set:** used once (P5); 2,008 images and 1,494 lesions, lesion-grouped. Each model is a cross-validation ensemble of 15 members.
+**Held-out test set:** 2,008 images and 1,494 lesions, lesion-grouped. Used for the pre-registered comparisons in P5, and a second and final time in P10 to compare the two prototype ensembles (a disclosed deviation; see below). Each model is a cross-validation ensemble of 15 members.
 
 | Model (frozen backbone + head) | Balanced accuracy [95% CI] | Macro-F1 | Macro AUROC |
 |---|---|---|---|
@@ -55,11 +55,17 @@ These are selected arms; all 12 are in docs/results.md (P5). Differences between
 
 See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 
-**Improvement study (P9; development cross-validation only, never tested on held-out data).**
+**Improvement study (P9; development cross-validation only).**
 - **Result.** On development cross-validation, a nested per-fold selection over six DINOv2 feature sets and four training recipes changed the proposed model's balanced accuracy by +0.044 (95% CI +0.002 to +0.085; 0.631 → 0.674) and macro-F1 by +0.046 (95% CI +0.028 to +0.064; 0.602 → 0.648); the study could not confirm an improvement. The selection chose 518-px features (CLS + patch-token mean) in 4 of 5 outer folds. Plain accuracy went from 0.764 to 0.787.
 - **Decision.** Both pre-registered decisions (attention and concatenation, each against its P3 version) are "inconclusive". For the proposed model, macro-F1 passed Holm correction (p = 0.004) and balanced accuracy did not (p = 0.089); the rule needs both.
 - **Cause (exploratory, uncorrected).** The one-factor contrasts point mostly to the higher resolution (224 → 518 px at equal coverage: +0.035 to +0.051 balanced accuracy across arms). Fusion was still not shown to improve on image-only (H1; attention − image-only +0.010 balanced accuracy, 95% CI −0.017 to +0.037).
 - **Use of these numbers.** They are not comparable with the held-out P5 results above (results.md, P9).
+
+**Second test-set evaluation (P10; a post-hoc, disclosed second use of the test split, pre-registered in docs/p10_test_protocol.md, 2026-12-01).**
+- **Question.** Is the P9 prototype ensemble (518 px) better than the P5 ensemble (224 px) on the test split?
+- **Result.** The test could not show which ensemble is better: balanced accuracy +0.026 [−0.008, +0.060], macro-F1 +0.015 [−0.020, +0.049] ("inconclusive"). +0.018 of the balanced-accuracy difference was already known from P5 (the attention_maskaug arm against attention). The P9 pipeline's own part (518-px features and the new recipe, same arm) was +0.007 [−0.023, +0.037] balanced accuracy (exploratory, uncorrected).
+- **The P9 ensemble on test:** balanced accuracy 0.711 [0.665, 0.760], macro-F1 0.694, accuracy 0.813 (P5 ensemble: 0.685, 0.678, 0.793). These come from the P10 comparison that kept this ensemble as the default (rule D2), on a second use of the test split, so they are not a clean held-out estimate. Its arm was declared after P5's test results were known, when it already had P5's highest clean test balanced accuracy (0.704). P5 remains the project's pre-registered held-out result.
+- **Prototype default.** It stays the P9 ensemble, under the pre-registered rule (revert only if "worse"). This is not evidence that the P9 ensemble is better (results.md, P10).
 
 **More results.** Supplementary descriptive results are in docs/results.md (P8), with figures in `runs/p8_supplementary/figures/`. They include:
 - accuracy for every main model in CV and on test, and macro precision in CV;
@@ -78,7 +84,7 @@ docs/results.md opens with a summary of every synopsis objective and an index of
 
 **Design:**
 - **Development data.** 8,005 images (train + validation), split into 5 lesion-grouped, class-stratified folds. For each outer fold k, a model is trained on 3 folds, early-stopped and tuned on fold (k+1) mod 5, and evaluated on fold k (no refit). Seeds 0, 1 and 2.
-- **Test set.** 2,008 images, kept apart and evaluated **once**, under a protocol committed and tagged (`p5-approved`) before any test label, test prediction or test metric was computed. Test features had been extracted earlier, but were never used for training, tuning or selection.
+- **Test set.** 2,008 images, kept apart. The pre-registered evaluation (P5) ran under a protocol committed and tagged (`p5-approved`) before any test label, test prediction or test metric was computed; its 224-px test features had been extracted earlier and, up to P5, were never used for training, tuning or selection. A post-hoc, disclosed and pre-registered second use (P10, `p10-approved`) compared the two prototype ensembles once and, by rule D2, kept the default ensemble on that result (a test-based model choice; docs/p10_test_protocol.md).
 
 **Statistics:**
 - **Cross-validation comparisons** use the corrected resampled t-test (Nadeau–Bengio; 5 fold-level differences, df = 4), with Holm correction.
@@ -87,7 +93,7 @@ docs/results.md opens with a summary of every synopsis objective and an index of
 
 **Integrity safeguards:**
 - **Plans and review.** From P3 onwards, every experiment had a written plan committed before its full run, and an adversarial code review. P2 had a code review but no written plan.
-- **Audits.** The write-ups of P3–P9 were independently audited for numbers and claims before they were committed.
+- **Audits.** The write-ups of P3–P10 were independently audited for numbers and claims before they were committed.
 - **Commit order.** From P5 onwards, raw results were committed before the write-up. In P2–P4 they were committed in the same commit as the write-up.
 - **No overwriting.** The phase runners (`run_*.py`, `p6_posthoc.py`) refuse to overwrite existing outputs.
 
@@ -105,7 +111,7 @@ src/
   explain/diagnose.py          single-case ensemble explanation for the prototype
   models/ensemble.py           save/load the hashed CV ensemble
   baselines/image_baseline.py  v1 baseline code (MLP); also the class list, label encoding and seeding used everywhere
-scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the two ensemble savers, data-preparation and extraction scripts, and dry_run_test.py (the record of the P5 dry run; not needed again)
+scripts/                       phase runners (run_*.py, p6_posthoc.py), the prototype (diagnose.py), the two ensemble savers, data-preparation and extraction scripts, dry_run_test.py and dry_run_p10.py (the records of the P5 and P10 dry runs; not needed again)
 tests/                         unit tests (python -m unittest)
 data/processed/HAM10000/       splits, CV folds, clinical features, cached image features (tracked)
 data/raw/HAM10000/             metadata CSV (tracked); images/ is NOT tracked (2.7 GB)
@@ -193,7 +199,7 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 | P3 | `python scripts/run_fusion.py` | 11 FusionNet arms on DINOv2 (image, clinical, concat, gated, attention, controls, extension arms) |
 | P3b | `python scripts/run_backbones.py` | ResNet-50 and EfficientNet-B0 under the identical protocol, using the committed CNN features (`scripts/extract_cnn_features.py` produced them; it refuses to run while they exist) |
 | P4 | `python scripts/run_robustness.py` | Metadata degradation (missing / unknown / unseen; 19 conditions) |
-| P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | One-shot held-out test. The test set is now spent. |
+| P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | The pre-registered held-out test. P10 later used the test set a second and final time. |
 | P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
 | P7 | `python scripts/run_age0_sensitivity.py` | Sensitivity of the H1 decisions to treating age 0 as missing (about 20 min; development data only) |
 | P8 | `python scripts/run_p8_supplementary.py` | Post-hoc descriptive analyses: unreported metrics, per-source results, melanoma sensitivity at fixed specificity, case studies, figures, data-card statistics (seconds; trains nothing) |
@@ -202,6 +208,7 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 | P9 features | `python scripts/extract_dinov2_multiview.py --unit …` (see the script's docstring for the order) | Multi-view DINOv2 features of the development images only, with a gate that reproduces the committed CLS exactly (about 11 h on this laptop, 6 h of it for the 518-px unit) |
 | P9 | `python scripts/run_p9.py --stage a0`, then `--stage factorial`, then `--stage analyse` | Improvement study: exact rebuild of P3 (A0), the 96-experiment factorial and the nested selection (about 7 h) |
 | P9 ensemble | `python scripts/save_p9_ensemble.py` | Rebuilds the 15 prototype members (each must reproduce its stored predictions exactly) and saves `artifacts/attention_maskaug_ensemble_p9/` (about 5 min) |
+| P10 | **Do not run.** `scripts/extract_p10_test_features.py` and `scripts/run_p10_test.py` were executed once (`runs/p10_test/attempt_1`); the runner refuses once a completed attempt exists, and the extractor refuses unless HEAD is the `p10-approved` commit. | The second and final test use: the P9 against the P5 prototype ensemble. `scripts/dry_run_p10.py` is the record of the P10 dry runs (validation stand-ins only); not needed again |
 | Ensemble | `python scripts/save_attention_ensemble.py` | Rebuilds the 15 attention members, checks them bit for bit against P3, and saves `artifacts/attention_ensemble/` (about 7 min) |
 
 DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 h on CPU. The cached features must be kept, not regenerated.
@@ -215,8 +222,8 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 ```
 
 **What it does:**
-- **Pipeline.** The image goes through the frozen DINOv2 at the pinned revision (from the local cache), then through a saved 15-member ensemble. The P9 ensemble's manifest gives its image pipeline and caveats; for the P5 ensemble (saved before P9), diagnose.py uses the built-in 224-px CLS pipeline and its P5 caveats.
-  - **Default: the P9 ensemble** (`artifacts/attention_maskaug_ensemble_p9/`): 518 px, CLS + patch mean, attention fusion with masking augmentation. Its arm has only a nested development-CV estimate of the P9 selection procedure (balanced accuracy 0.660, macro-F1 0.639, single models, metadata as recorded); there is no estimate for this fixed configuration or for the 15-member ensemble, and no held-out result. A report takes about 2.8 min.
+- **Pipeline.** The image goes through the frozen DINOv2 at the pinned revision (from the local cache), then through a saved 15-member ensemble. The P9 ensemble's manifest gives its image pipeline and caveats (its stored test caveat is replaced by the P10 result); for the P5 ensemble (saved before P9), diagnose.py uses the built-in 224-px CLS pipeline and its P5 caveats.
+  - **Default: the P9 ensemble** (`artifacts/attention_maskaug_ensemble_p9/`): 518 px, CLS + patch mean, attention fusion with masking augmentation. Its arm has only a nested development-CV estimate of the P9 selection procedure (balanced accuracy 0.660, macro-F1 0.639, single models, metadata as recorded); there is no development estimate for this fixed configuration or for the 15-member ensemble. On test (P10, a post-hoc second use of the test split) it scored balanced accuracy 0.711 [0.665, 0.760] and macro-F1 0.694, from the P10 comparison that kept it as the default, on a test split used for the second time; not a clean held-out estimate. Against the P5 ensemble the difference was inconclusive (+0.018 of the +0.026 balanced-accuracy difference was already seen on this test split in P5). A report takes about 2.8 min.
   - **The P5 ensemble** (`--ensemble artifacts/attention_ensemble`): 224 px, CLS, attention fusion; the held-out tested model (P5). A report takes about 50 s.
 - **Report contents:**
   - the 7 class probabilities and their spread across members;
@@ -225,11 +232,12 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
   - notes and caveats.
 - **"Unknown" values.** Sex or site recorded as "unknown" is recoded as missing by default, because of the P4–P6 finding; `--keep-unknown` disables this.
   - The P9 ensemble was trained with masking augmentation, so a missing sex or site is an input it has seen. The P5 ensemble was not, and never saw one (clinical_feature_contract.md).
-  - The recoding was evaluated only for the P5 ensemble (below), not for the P9 ensemble.
-  - The recoding was not evaluated on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 (results.md, P8 §C).
+  - On the natural development records the recoding was evaluated only for the P5 ensemble (below). On test (P10, 48 affected images) it changed neither ensemble's balanced accuracy or macro-F1 by more than 0.001.
+  - P5 did not evaluate the recoding on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 (results.md, P8 §C).
   - On the 196 development records with sex or site recorded "unknown" (out-of-fold, P8 addendum), the recoding removed the "unknown ⇒ nv" lean, but it also lowered accuracy and bkl recall relative to the recorded metadata (in every seed), to slightly below the image-only model on average (accuracy by about 4 of 196 images, bkl by about 1 of 18), and it raised melanoma calls on non-melanomas. Neither setting is clearly better; `--keep-unknown` remains available.
 - **Development images.** If the image is a development image (recognised from its embedding), the report says so: 9 of the 15 members trained on it. It also checks that the held-out seed-0 member reproduces its stored out-of-fold prediction (the P3 predictions for the P5 ensemble; the P9 factorial predictions for the P9 ensemble).
 - **Demos.** `runs/prototype_demo/` (P5 ensemble) and `runs/prototype_demo_p9/` (P9 ensemble) hold the same three development-image reports, including one melanoma recorded with site "unknown", with and without recoding.
+  - They were generated before P10, so their test caveats (no held-out estimate for the P9 ensemble; recoding not evaluated on test) are superseded: a report generated now shows the P10 result. The demo folders are records and are not edited.
   - Most members trained on these images, so the demo predictions are in-sample and optimistic.
   - For example, for ISIC_0026963 (a melanoma) the P5 ensemble predicts mel (0.571), while its out-of-fold seed-0 member predicts akiec (0.51; results.md P8 §G). The default P9 ensemble predicts bkl (0.495; mel 0.478), which is what the example command above shows, and its out-of-fold seed-0 member predicts bkl (0.998; results.md P9, Stage D).
 
@@ -239,17 +247,18 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 
 | Document | Contents |
 |---|---|
-| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6, P7, P8, P9), results and write-ups (P2–P9; audited from P3), phase by phase |
+| [docs/results.md](docs/results.md) | Plans and amendments (P3, P3b, P4, P6, P7, P8, P9), results and write-ups (P2–P10; audited from P3), phase by phase |
 | [docs/architecture.md](docs/architecture.md) | System design: data flow, encoders, fusion models, training, evaluation, explainability |
 | [docs/synopsis_errata.md](docs/synopsis_errata.md) | Claim-by-claim corrections to the submitted synopsis, with evidence |
-| [docs/p5_test_protocol.md](docs/p5_test_protocol.md) | The final test protocol, as approved before the test set was opened |
+| [docs/p5_test_protocol.md](docs/p5_test_protocol.md) | The pre-registered P5 test protocol, as approved before the test set was opened |
+| [docs/p10_test_protocol.md](docs/p10_test_protocol.md) | The second, final test use (P10): protocol, review and dry-run records |
 | [docs/provenance.md](docs/provenance.md) | Hashes, model revisions, split and fold provenance, withdrawn results |
 | [docs/clinical_feature_contract.md](docs/clinical_feature_contract.md) | The 26 clinical columns in order, how each result's encoder was fitted, never-active and redundant columns |
 | [docs/data_card.md](docs/data_card.md) | Dataset facts: splits, classes, acquisition sources and diagnosis types, metadata quality by source, near-duplicate check, licence |
 
 ## Rules for anyone continuing this work
 
-- **The test set is spent.** Never use it for model selection, tuning or new comparisons. Every new experiment uses the development folds.
+- **The test set is spent.** It was used in P5 and, by the owner's decision, a second and final time in P10, a disclosed deviation from this rule (docs/p10_test_protocol.md). Never use it again, for model selection, tuning or new comparisons. Only the ensemble choice follows from P10 (rule D2); any later change informed by P10's results is test-informed, must be labelled so, and cannot be evaluated on this test split. Every new experiment uses the development folds.
 - **Keep the committed inputs.** Never regenerate the split, the folds or the cached embeddings. Add new files alongside them instead.
 - **Write the plan before the full run.** Disclose any preview of results.
 - **Commit raw results before writing them up.**
@@ -263,11 +272,11 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 - **One untuned recipe in the main results.** All P2–P8 heads use the same recipe, which was not tuned per arm. P9 selected among four recipes (learning rate × weight decay) in development CV only; the default P9 prototype ensemble uses learning rate 3e-4 and weight decay 1e-2. Bit-exact determinism was established empirically, by reproducing saved predictions, not by enforcing deterministic algorithms.
 - **Single dataset.** One dataset (HAM10000) and one held-out split from the same distribution: no external validation.
 - **Lesion-grouped splits, not patient-grouped.** HAM10000 has no patient IDs.
-- **Frozen backbones at 224×224 in the main results** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only. P9 tested 518-px DINOv2 features in development CV only (+0.035 to +0.051 balanced accuracy at equal coverage; exploratory, uncorrected); they were never evaluated on held-out data.
+- **Frozen backbones at 224×224 in the main results** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only. P9 tested 518-px DINOv2 features in development CV only (+0.035 to +0.051 balanced accuracy at equal coverage; exploratory, uncorrected). On test (P10, a post-hoc second use of the test split), the P9 pipeline's own part (518-px CLS + patch mean with recipe R4, together; not a resolution-only contrast) was +0.007 [−0.023, +0.037] balanced accuracy and +0.016 [−0.018, +0.048] macro-F1 (exploratory, uncorrected).
 - **Synthetic degradation.** The metadata degradation is synthetic and missing completely at random (MCAR); the "unknown"-state test is a worst-case stress test.
 - **Development-to-test shift.** Individual members of every image-based model scored higher balanced accuracy on test than in development CV, by +1.9 to +4.7 points, most for the CNN baselines. The cause is not established. The shift narrows the member-level gaps to the baselines (attention − EfficientNet-B0: +0.090 in CV, +0.068 on test; results.md P5, item 6).
 - **Many uncorrected exploratory tests.** Only the pre-registered decisions are Holm-corrected. The secondary and post-hoc tests are not (42 in the P3b secondary family alone, plus the secondary and descriptive comparisons in P2, P3, P4, P5, P6, P7 and P8), so a single p < 0.05 among them is hypothesis-generating only.
-- **Calibration.** Class-weighted training leaves the single models poorly calibrated (development ECE 0.10–0.18 for the image-based arms). On every backbone the attention arm has the highest ECE of the three arms compared (0.143 / 0.176 / 0.156, against 0.104 / 0.132 / 0.138 for concatenation; results.md P3b). The P5 ensemble (`--ensemble artifacts/attention_ensemble`) averages the 15 attention members; on test, with metadata as recorded, its ECE is 0.048 (results.md P5, "ensemble calibration"), which is not comparable with the development values because averaging lowers confidence. The default P9 ensemble has no held-out calibration estimate (development CV of the P9 procedure for its arm, single models: ECE 0.123; results.md P9). Neither ensemble's probabilities were recalibrated or validated as clinical risks, and they should not be read as such.
+- **Calibration.** Class-weighted training leaves the single models poorly calibrated (development ECE 0.10–0.18 for the image-based arms). On every backbone the attention arm has the highest ECE of the three arms compared (0.143 / 0.176 / 0.156, against 0.104 / 0.132 / 0.138 for concatenation; results.md P3b). The P5 ensemble (`--ensemble artifacts/attention_ensemble`) averages the 15 attention members; on test, with metadata as recorded, its ECE is 0.048 (results.md P5, "ensemble calibration"), which is not comparable with the development values because averaging lowers confidence. On test the default P9 ensemble's ECE is 0.042 (from the P10 comparison that kept it as the default, on a test split used for the second time; not a clean held-out estimate), likewise not comparable with the development values. Neither ensemble's probabilities were recalibrated or validated as clinical risks, and they should not be read as such.
 - **Explanations not clinically validated.** No dermatologist assessed them.
 - **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. A sensitivity check that treats it as missing instead (P7, development data):
   - left all three H1 decisions unchanged, which is weak evidence because all three were already "inconclusive";

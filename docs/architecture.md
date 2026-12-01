@@ -32,7 +32,7 @@ development pool = train + validation (8,005 images, 5,976 lesions)
 per outer fold k: train on 3 folds, select on fold (k+1) mod 5, evaluate on fold k; seeds 0, 1, 2
   |  StandardScaler and clinical encoder refitted on the 3 training folds of each k
   v
-P2 baselines; FusionNet heads (P3, P3b, P4)  ->  one-shot test of 15-member ensembles (P5)  ->  explanations (P6)
+P2 baselines; FusionNet heads (P3, P3b, P4)  ->  one-shot test of 15-member ensembles (P5)  ->  explanations (P6)  ->  second test use, prototype ensembles only (P10)
 ```
 
 All splits, folds and features are committed; their key hashes are in [provenance.md](provenance.md). Every loader aligns rows by `image_id`, and `load_folds` checks the fold file against the SHA-256 in its manifest (`src/data/dataset.py`).
@@ -145,7 +145,7 @@ The integrity gates in P5 and P6 rely on this. Each retrains its members and sto
   - single-feature 100% conditions.
 - **Common random numbers.** Every model and seed sees identical degraded inputs, and masks are nested across rates.
 
-## 8. Final test (P5; [p5_test_protocol.md](p5_test_protocol.md), `scripts/run_test.py`)
+## 8. Pre-registered held-out test (P5; [p5_test_protocol.md](p5_test_protocol.md), `scripts/run_test.py`)
 
 **Final models.** Each arm is a cross-validation ensemble: the average of its 15 development members. There was no refit.
 
@@ -162,6 +162,13 @@ The integrity gates in P5 and P6 rely on this. Each retrains its members and sto
 - C: H2.
 
 The single execution is recorded in `runs/p5_test/attempt_1/`.
+
+## 8a. Second test use (P10; [p10_test_protocol.md](p10_test_protocol.md), `scripts/run_p10_test.py`)
+
+A post-hoc, disclosed and pre-registered second use of the test split compared the two prototype ensembles once (`runs/p10_test/attempt_1`).
+- **Test features** (`scripts/extract_p10_test_features.py`): label-free (the image list is read with usecols), units s256c224 and s518c518, written to `data/processed/HAM10000/image_features/p10_test/`. The 224-px CLS reproduced the committed test embeddings exactly.
+- **Before any label:** G1 (the P9 ensemble reproduces its development predictions), G2 (the P5 lock is intact), G3 (the saved P5 ensemble reproduces P5's locked test predictions), G4 (feature provenance), then a prediction lock.
+- **After the labels:** R1 (P5's published results reproduced exactly), then the paired lesion-level bootstrap with P5's resamples. The runner refuses once a completed attempt exists.
 
 ## 9. Explainability (P6; `src/explain/xai.py`, `scripts/run_xai.py`)
 
@@ -187,7 +194,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 
 **The P9 ensemble.** `scripts/save_p9_ensemble.py` saves the pre-registered P9 choice for attention_maskaug, F5_R4 (518 px, CLS + patch mean, masking augmentation), to `artifacts/attention_maskaug_ensemble_p9/`.
 - **Gate.** Each member must reproduce its stored factorial predictions exactly (float32).
-- **Manifest.** It adds the image pipeline, the caveats (no held-out estimate) and the development-CV estimate.
+- **Manifest.** It adds the image pipeline, the caveats and the development-CV estimate. The stored caveats predate P10; `caveats_for` (`src/explain/diagnose.py`) replaces their "no held-out test estimate" item with the P10 result and keeps the development-CV estimate that item carried (from the manifest). The artifact itself is never edited.
 
 **The prototype.** `scripts/diagnose.py` handles one image plus age, sex and site. Its default ensemble is the P9 one; `--ensemble artifacts/attention_ensemble` selects the P5 ensemble:
 - **Inputs.** The image goes through DINOv2 at the pinned revision, at the size and representation given by the ensemble's manifest (the built-in 224-px CLS pipeline for the P5 ensemble), using the full image plus 64 occluded copies. "Unknown" sex or site is recoded as missing by default.
@@ -200,7 +207,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 - **Checks.**
   - Development images are recognised by matching the 224-px CLS embedding to the cache (one extra 224-px pass for a 518-px ensemble).
   - For these, the held-out member is checked against its stored out-of-fold prediction (P3 for the P5 ensemble, the P9 factorial for the P9 ensemble), using the recorded metadata and the P6 tolerances.
-- **The default recoding** was evaluated out-of-fold on the natural development records for the P5 ensemble only (results.md, P8 addendum): it removes the "unknown ⇒ nv" lean but lowers accuracy and bkl recall relative to the recorded metadata (on average also slightly below image-only). It was not evaluated for the default P9 ensemble.
+- **The default recoding** was evaluated out-of-fold on the natural development records for the P5 ensemble only (results.md, P8 addendum): it removes the "unknown ⇒ nv" lean but lowers accuracy and bkl recall relative to the recorded metadata (on average also slightly below image-only). On the development records it was not evaluated for the default P9 ensemble. On test (P10, a second use of the test split; 48 affected images) it changed neither prototype ensemble's balanced accuracy or macro-F1 by more than 0.001 (results.md, P10).
 
 ## 10. Reproducibility and integrity safeguards
 
@@ -227,7 +234,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 - **Process.**
   - **Plans and review.** From P3 onward, each phase had a written plan committed before the full run, and its code had an adversarial review. P2 had a code review but no written plan.
   - **Disclosure.** Any smoke run seen before a plan or amendment was written is disclosed in results.md.
-  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5–P8 the raw results were committed first, and the audited write-up followed in a separate commit.
+  - **Commit order.** In P2–P4 the raw results were committed together with the write-up. In P5–P10 the raw results were committed first, and the audited write-up followed in a separate commit.
   - **Audits.** The write-ups were audited from P3 onward.
 
 ## 11. Module map
@@ -238,7 +245,7 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 | `src/preprocessing/clinical_preprocessor.py` | Train-fitted 26-d clinical encoder with reliability flags |
 | `src/preprocessing/image_preprocessor.py` | Image path resolution, decode check, per-image SHA-256 verification, split-file validation, image manifests |
 | `src/baselines/image_baseline.py` | Class list and label encoding, `seed_everything`, label-based metrics, the v1 MLP (P2 image_mlp and `--check-v1`) |
-| `src/feature_extraction/` | DINOv2 and CNN feature extraction with manifests; `dinov2_multiview.py`: P9 multi-view features (development images only) |
+| `src/feature_extraction/` | DINOv2 and CNN feature extraction with manifests; `dinov2_multiview.py`: P9 multi-view features (development images; used for the test partition only by the P10 driver) |
 | `src/data/p9_features.py` | P9 feature sets F0–F5, hash-checked against their manifests and joined by image_id |
 | `src/training/p9.py` | P9 arms, recipes, candidates and tie order, Stage C/D selection, τ operating points |
 | `src/models/fusion.py` | FusionNet, the missing-value encoding used by masking, attention contribution norms |

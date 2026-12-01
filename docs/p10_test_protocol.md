@@ -1,5 +1,9 @@
 # P10 — Second test-set evaluation: the P9 prototype ensemble (protocol)
 
+> **EXECUTED ONCE on 2026-12-01** (`runs/p10_test/attempt_1`; test features `fb75935`; raw record `3c0bd5b`). The owner gave the final go-ahead on 2026-12-01, before any test image was read. Every gate passed; C1 was "inconclusive". The write-up is in docs/results.md (P10).
+> - The test split is not used again (D3). `scripts/run_p10_test.py` refuses once a completed attempt exists.
+> - The text below is the protocol as approved and tagged before execution.
+
 **Status: APPROVED by the project owner on 2026-12-01** (v2, after review by 3 lenses with skeptics; every confirmed finding applied). D2 was approved as written in §8: only a "worse" C1 reverts the default, and the melanoma guard was not added. **Code reviewed and both dry runs passed (§7 steps 3–4; records below). This commit is tagged `p10-approved`; the owner's final go-ahead (§7 step 5) is pending.** Wording corrected since the approval, all procedural: how `TestRealData` is excluded (§6.5; pytest is not installed); and, from the code review, `FEATURE_TAG` (§5 G4), when attempt folders are committed (§7) and the limits of D3's enforcement (§0). No 518-px test feature, P9 test prediction or P9 test metric has been computed.
 
 ## 0. Why this exists, and what it costs

@@ -6,12 +6,16 @@ Usage (PowerShell, from the project root):
 Pipeline: pixels -> frozen DINOv2 (pinned revision, local cache) -> a saved 15-member ensemble (mean probability)
 -> explanations (exact grouped Shapley values, occlusion, EigenCAM). The default ensemble is the P9 one
 (artifacts/attention_maskaug_ensemble_p9: 518 px, CLS + patch mean, attention fusion with masking augmentation;
-development-CV estimate only). The P5 ensemble (224 px CLS, held-out tested) is --ensemble artifacts/attention_ensemble.
-The image pipeline and the caveats come from the ensemble's manifest.
+tested in P10, a disclosed second use of the test split). The P5 ensemble (224 px CLS; P5, the pre-registered held-out
+test) is --ensemble artifacts/attention_ensemble.
+The image pipeline comes from the ensemble's manifest (built-in 224-px CLS for the P5 ensemble); the caveats are the
+manifest's, with its pre-P10 test caveat replaced by the P10 result, or CAVEATS_V1 for the P5 ensemble
+(src/explain/diagnose.caveats_for).
 Writes report.md, report.json and figure.png to a NEW folder (refuses to overwrite).
 
 NOT A MEDICAL DEVICE. This is a research prototype trained on HAM10000 (dermoscopic images, 7 classes).
-Do not use it for clinical decisions. Do not run it on held-out test images: the test set was used once (P5).
+Do not use it for clinical decisions. Do not run it on held-out test images: the test set was used in P5 and a second
+and final time in P10.
 """
 from __future__ import annotations
 
@@ -44,8 +48,8 @@ CAVEATS_V1 = [  # artifacts/attention_ensemble only: the one ensemble with a hel
     "Research prototype; not a medical device and not for clinical decisions.",
     "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
     "Held-out test performance of this ensemble: balanced accuracy 0.685 [0.637, 0.736], macro-F1 0.678 (docs/results.md, P5), "
-    "with metadata as recorded. The default recoding of \"unknown\" to missing was not evaluated on test; with all metadata "
-    "missing the test ensemble also scored 0.685.",
+    "with metadata as recorded. With \"unknown\" recoded to missing (the default) it also scored 0.685 on test (P10, a "
+    "disclosed second use of the test split); with all metadata missing the test ensemble also scored 0.685.",
     "Attention fusion was not shown to improve on the image-only model (H1 not supported).",
     "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
     "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
@@ -183,7 +187,7 @@ def main(argv=None) -> None:
                          "the report uses the metadata used.")
     else:
         notes.append("This image does not match any cached development image. If it is a HAM10000 test image, note that the "
-                     "test set was used once (P5) and this output is not an evaluation.")
+                     "test set was used in P5 and P10 and this output is not an evaluation.")
     a.out.mkdir(parents=True)
     rgb = (np.clip(px.permute(1, 2, 0).numpy() * np.array([0.229, 0.224, 0.225]) + np.array([0.485, 0.456, 0.406]), 0, 1) * 255).astype(np.uint8)
     if crop != 224:  # the figure layout shows 224-px panels
