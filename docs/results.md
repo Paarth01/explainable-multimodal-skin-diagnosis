@@ -2259,12 +2259,12 @@ Per-class recall CIs and the three confusion matrices are in `runs/p10_test/atte
 7. **Scope** (as P5): frozen features, CPU only; lesion-grouped, not patient-grouped, splits; one test split from the same distribution; no external validation.
 8. **Only the ensemble choice follows from P10** (rule D2). Any later change informed by these results is test-informed, must be labelled so, and cannot be evaluated on this test split.
 
-## P11 — Descriptive analyses on development data: plan (DRAFT 2026-12-01, awaiting the owner's approval; nothing has been run)
+## P11 — Descriptive analyses on development data: plan (approved by the owner on 2026-12-01; committed before any P11 code was written or run)
 
 **Status.**
 - Post-hoc and descriptive.
 - Development data, plus stored P5 test aggregates read by key for B0 items 2–3. The test split itself is never read, and nothing is re-evaluated on it.
-- Written and committed before any P11 code is written or run. It becomes binding when the owner approves it; any change after that is recorded as a dated amendment before the run.
+- Written and committed before any P11 code is written or run. The owner approved it on 2026-12-01 ("Approve P11 plan"), with the draft text unchanged. It is now binding; any change is recorded as a dated amendment before the run.
 
 **Why.** On 2026-12-01 a whole-project audit made scratch computations on the committed development predictions, features and comparison records. These surfaced risks that no committed result covers:
 - melanoma recall in young patients;
