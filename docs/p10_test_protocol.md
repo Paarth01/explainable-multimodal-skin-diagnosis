@@ -139,7 +139,7 @@ Anything else is post hoc and labelled as such.
    The lock manifest's SHA-256 is written to the log.
 3. Only then does a separate scoring step read dx (`load_test_labels`).
 4. **Order of outputs.** R1 runs first. `results.json` is written before any P9 metric is printed or logged, following the order in P5's runner.
-5. **Outside the runner.** `tests/test_dataset.py` `TestRealData` reads `test.csv` (including dx), the test index and `clinical_features_test.csv`, to check shapes and fold disjointness, as in P5. It computes no prediction or metric, and no P9 test prediction exists when it runs. From this protocol's commit until the P10 lock, the suite is run with `-k "not TestRealData"`. Any full-suite run is disclosed with its commit.
+5. **Outside the runner.** `tests/test_dataset.py` `TestRealData` reads `test.csv` (including dx), the test index and `clinical_features_test.csv`, to check shapes and fold disjointness, as in P5. It computes no prediction or metric, and no P9 test prediction exists when it runs. From this protocol's commit until the P10 lock, the suite is run with `TestRealData` excluded: unittest discovery with that class filtered out, because pytest is not installed, so the planned `-k "not TestRealData"` is not available (wording corrected 2026-12-01, with the code). Any full-suite run is disclosed with its commit.
 
 ## 7. Execution
 

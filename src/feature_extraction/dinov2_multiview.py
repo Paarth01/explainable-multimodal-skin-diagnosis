@@ -6,7 +6,8 @@ Per image and view, from ONE forward pass of frozen DINOv2 ViT-B/14:
 stored as 1,536 float32 values, CLS first. A view is the PIL image flipped BEFORE the processor.
 
 Safety: the image list comes only from the train and validation image manifests and must equal the 8,005 IDs of
-cv_folds.csv; nothing globs the image folder. Partial work lives in a progress folder outside the tracked data; a
+cv_folds.csv; nothing globs the image folder. P10 (docs/p10_test_protocol.md) reuses extract_view for the test
+partition through its own driver (scripts/extract_p10_test_features.py), which builds a label-free test list. Partial work lives in a progress folder outside the tracked data; a
 finished output file is created once (exclusive create) and is never reopened for writing.
 """
 from __future__ import annotations
@@ -123,8 +124,8 @@ def output_paths(out_dir: Path, unit: str, view: str, partition: str) -> dict:
 def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out_dir: Path, progress_dir: Path,
                  featurize: Callable[[list], np.ndarray], settings: dict, batch_size: int = 2,
                  gate_reference: dict | None = None, log: Callable[[str], None] = print,
-                 git_commit: str | None = None) -> dict:
-    """Extract one (unit, view) for both development partitions. Returns {partition: manifest dict}.
+                 git_commit: str | None = None, partitions: tuple = DEV_PARTITIONS) -> dict:
+    """Extract one (unit, view) for `partitions` (default: both development partitions). Returns {partition: manifest}.
 
     gate_reference: {partition: (embeddings (N, 768), image_ids list)} - the committed CLS to reproduce (unit s256c224,
     view orig); any row with max |diff| > GATE_TOL stops the run before anything is finalised.
@@ -137,7 +138,7 @@ def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out
     out_dir.mkdir(parents=True, exist_ok=True)
     progress_dir.mkdir(parents=True, exist_ok=True)
     result = {}
-    for partition in DEV_PARTITIONS:
+    for partition in partitions:
         paths = output_paths(out_dir, unit, view, partition)
         part = rows[rows["partition"] == partition].reset_index(drop=True)
         ids = part["image_id"].tolist()
@@ -202,7 +203,7 @@ def extract_view(unit: str, view: str, rows: pd.DataFrame, images_dir: Path, out
             state.update(completed_rows=e, seconds=base_seconds + elapsed)
             if e % 200 < batch_size or e == n:
                 rate = elapsed / done_here
-                later = int(rows["partition"].isin(DEV_PARTITIONS[DEV_PARTITIONS.index(partition) + 1:]).sum())
+                later = int(rows["partition"].isin(partitions[partitions.index(partition) + 1:]).sum())
                 eta = (n - e + later) * rate
                 log(f"[{unit}/{view}/{partition}] {e}/{n}  {rate:.3f} s/image  this view done in {eta / 60:.0f} min "
                     f"(~{time.strftime('%a %H:%M', time.localtime(time.time() + eta))})"
