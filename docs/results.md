@@ -2570,3 +2570,134 @@ The 3-seed averages are the same fold's three members, not the 15-member ensembl
 - performance across skin types (no skin-type field).
 
 **Action**, fixed in the plan: caveat text only, in the README, the prototype report and the final report. No model change, threshold or remedy is chosen from these data.
+
+## P12 — Combined frozen backbones (DINOv2 + EfficientNet-B0): plan (DRAFT 2026-12-01, awaiting the owner's approval; nothing has been run)
+
+**Status.**
+- Post-hoc, on development data only. No test-split file is read.
+- Written before any P12 code; it becomes binding when the owner approves it. Any change after that is recorded as a dated amendment before the run.
+- Revised once after an adversarial plan review (10 confirmed points), before submission.
+
+**Question.** Does combining the frozen EfficientNet-B0 features with the frozen DINOv2 features improve 7-class balanced accuracy and macro-F1 over DINOv2 alone? There are two ways to combine them:
+- **E1, early fusion:** one image-only head on the concatenated features, with the head design and recipe held fixed.
+- **E2, late fusion:** averaging the stored predictions of the two backbones' image-only heads.
+
+**Why.** All models so far use one frozen backbone. P3b showed that the backbone matters more than the fusion head; P9 showed that DINOv2 at 518 px helped most. A second, differently pretrained backbone might add complementary information at almost no cost, because its features are already cached and E2 needs no training. Metadata are left out, because H1 was not supported.
+
+**What is already known (preview disclosure).** No combination of the two backbones has been computed. Known before this plan:
+- **EfficientNet-B0 image-only (P3b arm):**
+  - its development-CV results (results.md, P3b; P8 §A and §E);
+  - its per-class results in P8 §A. On akiec, EfficientNet-B0's F1 is at least DINOv2's, a possible hint of complementarity, so akiec is named here as previewed.
+  - its test results in P5 (test-derived, first use of the test split).
+- **F5_R4 image-only:**
+  - its outer-fold balanced accuracy (P9 appendix);
+  - its subgroup and calibration values (P11).
+- **Fold scores across arms:** their correlation, including DINOv2 and EfficientNet arms (P11, B0).
+- **Power** (expectation only; changes no rule): the earlier families' minimum detectable effects were several points (P11, B0). Both E1 and E2 share the F5 features on both sides, so their fold-level differences may vary less than in those families. The detectable effect may be smaller, and "equivalent" may be reachable. "Inconclusive" remains a likely outcome for small effects.
+
+### Data (development only)
+
+**Environment checks.** Before loading any data, the runner refuses unless:
+- the torch, numpy, scikit-learn and pandas versions match `requirements.lock` (that is, the project `.venv`);
+- the working tree is clean, checked on the whole tree with `git status --porcelain`, as in P11;
+- the training code is unchanged since the P9 runs (commit `40f5979`), with the same check P9 used.
+
+It also sets 4 torch threads. A refusal at this stage is not the run, and it does not trigger "P12 stops".
+
+**File access.** An open-file audit hook enforces this allow-list, as in P11. Paths are under `data/processed/HAM10000/` unless stated:
+- **Development data:** `{train,validation}.csv`, `cv_folds.csv`, `cv_folds_manifest.json`.
+- **Clinical features**, which `load_dev` opens; no clinical column enters the image-only head: `clinical_features/clinical_features_{train,validation}.csv` and `clinical_features/clinical_preprocessing_manifest.json`.
+- **Image features:**
+  - `image_features/dinov2_{train,validation}_{embeddings.npy,index.csv,manifest.json}`;
+  - `image_features/efficientnet_b0_{train,validation}_{embeddings.npy,index.csv,manifest.json}`;
+  - `image_features/p9/dinov2mv_s518c518_orig_{train,validation}_{features.npy,index.csv,manifest.json}`.
+- **Stored predictions and their records:**
+  - `runs/p9_improvement/F5_R4/fusion_image/predictions.npz`;
+  - `runs/p3b_backbones/efficientnet_b0/fusion_image/predictions.csv`;
+  - `runs/p3b_backbones/efficientnet_b0/fusion_image/results.json`.
+
+Any path containing "test" is refused.
+
+**Features.**
+- **F5:** the P9 518-px DINOv2 [CLS, patch mean] features, 1,536 values, loaded by `with_feature_set` with its hash checks.
+- **EfficientNet-B0:** the P3b pooled features at 224 px (57% coverage), 1,280 values, loaded by `load_dev(backbone="efficientnet_b0")`.
+- **Alignment:** both are asserted to be in identical development row order, by image_id.
+
+### Gates (before any new arm; results recorded in `gate.json`)
+
+- **G0, F5 path.** Retrain F5_R4 image-only through the P12 code path. Every (seed, fold) must reproduce the stored P9 predictions exactly: the same image order, and a maximum difference of 0.0 after the float32 cast. If G0 fails, P12 stops. E2's F5 member is verified by this gate, and E2's n_train and n_outer are taken from the G0 rebuild record.
+- **G1, EfficientNet features.** The train and validation embeddings must match both their manifests' `embeddings_sha256` and the hashes recorded in the P3b record (`config.features`). This reuses the logic of `scripts/run_backbones.py: verified_features`.
+- **G2, EfficientNet predictions.**
+  - The P3b record must show commit `c33ee96`, `git_dirty` false, the current `cv_folds` hash, seeds 0–2 and 15 runs.
+  - The predictions must cover the 8,005 development images once per seed.
+  - Their fold column must equal `cv_folds.csv`.
+  - Their image order per (seed, fold) must be identical to the F5_R4 file.
+  - The SHA-256 of both prediction files is recorded.
+
+### Analyses
+
+**E1, primary 1. Early fusion.** One new arm, image-only on [F5, EfficientNet-B0] (2,816 inputs) with recipe R4, the committed 5 lesion-grouped folds and seeds 0–2, through `run_cv`, exactly as in P9. It is compared with F5_R4 image-only, rebuilt in G0.
+- **Capacity.** E1's head has 369,287 parameters against 205,447 for F5_R4: 1.8×, all of it in the image encoder's first layer, Linear(input, 128). E1 cannot separate added information from added capacity or dimension.
+- **Scaling.** The per-fold `StandardScaler` standardises each dimension. The two blocks still differ in size: 1,536 against 1,280 dimensions.
+
+**E2, primary 2. Late fusion of stored predictions.** Nothing is trained. Per seed s and image:
+- **Mix:** the mean of the probabilities of F5_R4 image-only (seed s) and the stored P3b EfficientNet-B0 image-only member (seed s).
+- **Control:** the mean of F5_R4 image-only seeds s and (s + 1) mod 3. Both are 2-member averages that share the F5 member of seed s.
+- **E2 label:** the EfficientNet member is not matched to F5_R4 on resolution (224 against 518 px), coverage (57% against 75%), recipe (R1 against R4) or calibration. It is also much weaker on its own (P3b). E2 therefore tests "adding the stored EfficientNet member" against "adding another F5 seed". Its differences cannot be attributed to the backbone alone. With equal weights and a weaker member, "worse" is a plausible outcome.
+
+**Statistics and decision rule** (as in P3 and P9):
+- **Test:** the corrected resampled t-test (Nadeau–Bengio) on the 5 seed-averaged fold-level differences, with df = 4 and n_test/n_train = 1/3.
+- **Multiplicity:** Holm correction across the 2 primaries, within each metric.
+- **Improvement:** Holm p < 0.05 and a positive mean on both balanced accuracy and macro-F1.
+- **Worse:** the mirror case.
+- **Equivalent:** both 95% CIs within ±0.02.
+- **Otherwise:** inconclusive.
+
+**Secondary (descriptive, uncorrected; no p values; no intervals; 3 decimals).** For E1 and E2:
+- **Accuracy, melanoma recall and top-label ECE.** Each is computed per seed over all 8,005 out-of-fold predictions (pooled over folds), and the per-seed differences are averaged over the 3 seeds.
+- **Melanoma recall under 30 and on vidir_molemax.** Computed the same way, with the number of melanoma images given. The under-30 band was chosen knowing the 2026-12-01 audit's preview (P11), so it is not confirmatory.
+- **Per-class recall differences:** a fixed table of all 7 classes, reported in full; no class is singled out in the text.
+- **Macro-AUROC:** descriptive only.
+
+**Labels.**
+- **F5_R4.** F5/R4 was selected on these folds for attention_maskaug (P9 Stage D) and carried over to image-only. Its selection optimism is a larger share of E2's control (100%) than of the mix (50%). In E1, both sides contain F5 and R4. Differences may therefore be slightly conservative for the combination; the size is unknown.
+- **Arm levels** are optimistic and are not performance estimates. The write-up reports differences; arm-level values appear only in `results.json`, with this label.
+
+### Outputs, code and process
+
+**Outputs:** `runs/p12_combined_backbones/`, containing:
+- `gate.json` (G0–G2);
+- the G0 rebuild's records;
+- the E1 arm's `results.json` and `predictions.npz`;
+- `comparisons.json` (E1, E2);
+- `results.json` (E2, the secondaries, the per-class table);
+- `log.txt`.
+
+Records store repository-relative paths only, plus HEAD's commit hash.
+
+**Code:** `scripts/run_p12.py`. It:
+- refuses to overwrite its output and refuses on a dirty tree;
+- reuses `run_cv`, `fusion`, `compare`, `holm_adjust`, P9's training-code check and the P11 guard;
+- has unit tests, on synthetic data only, for the E2 averaging, the control pairing and the G2 checks.
+
+**Process:**
+1. Owner approval of this plan, then commit the approved plan.
+2. Write the code; adversarial code review; commit the code.
+3. Run once; commit the raw record unchanged.
+4. Write-up and skeptic audit; commit.
+
+**Estimated CPU cost** (an estimate, not measured): about 15–20 minutes. G0 is one P9 experiment; P9 ran 96 experiments in about 7 hours (README), about 4–5 minutes each. E1 trains the same number of members on a 1.8× larger first layer; E2 takes seconds.
+
+### What will and will not be claimed
+- **"Improvement"** would mean development-CV evidence under the pre-registered rule, nothing more. It is not a held-out result: the test split is spent, and P12 cannot be evaluated on it. A held-out claim would need external validation, which would be a separate, pre-registered study.
+- **The prototype is not changed by P12.** Combining backbones in the prototype would need its own plan: an attention_maskaug arm with metadata, an ensemble rebuild and new caveats.
+- **"Inconclusive"** means a gain of a few points can be neither confirmed nor excluded.
+
+**Not included:**
+- ResNet-50 (weaker than EfficientNet-B0 in P3b);
+- the attention or metadata arms;
+- recipe or feature selection;
+- dimensionality reduction;
+- weighted late fusion;
+- a recipe- or resolution-matched EfficientNet member for E2;
+- a noise-dimension control for E1's capacity.
