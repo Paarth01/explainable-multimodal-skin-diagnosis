@@ -48,7 +48,7 @@ Neither the source (`dataset`) nor the diagnosis type (`dx_type`) is ever a mode
   - `confocal`: 59 images, all bkl.
   - `consensus`: 717 images, mostly nv and bkl.
   - `histo`: every class; it covers all akiec, bcc and mel.
-- **Effect on the models.** The models do much worse on some sources (P8, section D). Melanomas from vidir_molemax, a source that is 94% nv, are almost all missed: recall 0.11–0.14, though there are only 19 such images. The image-only model fails too, so metadata does not cause this. A source shortcut (acquisition differences that may be visible in the images) is one possible explanation; it was not tested.
+- **Effect on the models.** The models do much worse on some sources (P8, section D). Melanomas from vidir_molemax, a source that is 94% nv, are almost all missed: recall 0.11–0.14, though there are only 19 such images. The image-only model fails too, so metadata does not cause this. A source shortcut (acquisition differences visible in the images) is one possible explanation. P11 (post-hoc, development data) found the source linearly decodable from the frozen image features: balanced accuracy 0.95 with the 224-px CLS and 0.99 with the 518-px features, also within nevi (results.md P11, B2). It is not shown that the models use it.
 
 ## Clinical metadata (development pool)
 

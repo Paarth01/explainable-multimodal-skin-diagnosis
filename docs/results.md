@@ -36,6 +36,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | Age 0 treated as missing (pre-registered sensitivity analysis) | All 3 H1 decisions unchanged (weak evidence: all were already inconclusive) | — | P7 |
 | P9 improvement study (post-hoc, development CV) | Both pre-registered decisions inconclusive; estimated changes of +0.034 to +0.046 (balanced accuracy and macro-F1, attention and concat), mainly from 518-px input (exploratory) | Proposed model: balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648; not held-out tested (P10 tested only the attention_maskaug prototype ensemble) | P9 |
 | P10 second test-set evaluation (post-hoc, second use of the test split) | Inconclusive: the test could not show which prototype ensemble is better | P9 − P5 ensemble: balanced accuracy +0.026 [−0.008, +0.060], macro-F1 +0.015 [−0.020, +0.049]; +0.018 of the balanced-accuracy difference was already known from P5 | P10 |
+| P11 descriptive analyses (post-hoc, development data) | Done: power of the CV design, subgroups, source probe, single-member calibration | "Equivalent" was out of reach in every pre-registered CV comparison; under 30, the two attention-fusion arms analysed detect fewer melanomas than image-only (0.22 against 0.60 at 224 px; 21 images from 10 lesions; single members; band chosen after the audit's preview), with fewer false alarms; the source is decodable from the image features (balanced accuracy 0.95) | P11 |
 | The prototype's default recoding of "unknown" (post-hoc) | For the P5 ensemble: removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural development records. On test (P10, 48 affected images) it changed neither prototype ensemble's balanced accuracy or macro-F1 by more than 0.001 | Out-of-fold on development (P8 addendum); descriptive on test (P10, second use of the test split) | P8 addendum; P10 |
 
 ## Figures and tables index
@@ -46,6 +47,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 - `runs/p6_xai/figures/`: 7 explanation overlays (P6 §3).
 - `runs/prototype_demo/*/figure.png`: the 3 prototype demo reports (P5 ensemble, 224 px).
 - `runs/prototype_demo_p9/*/figure.png`: the same 3 reports with the P9 prototype ensemble (518 px).
+- `runs/p11_dev_analyses/figures/`: melanoma recall by age band, top-label reliability (single members and 3-seed averages) and the source probe (P11; development data).
 
 **Main tables, by section:**
 
@@ -62,6 +64,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | The prototype's recoding on natural records; melanomas imaged in two sources | P8 addendum |
 | Improvement study: feature sets, recipes, nested selection, operating points, the P9 prototype | P9 |
 | Second test-set evaluation: the P9 vs the P5 prototype ensemble | P10 |
+| Power of the CV design; subgroups by age, sex, site and source; source probe; single-member calibration | P11 |
 
 ## Protocol (applies to every experiment)
 
@@ -2428,3 +2431,142 @@ Estimated compute: a few minutes on CPU. Everything reads committed predictions 
 - **The 518-px faithfulness re-test (B5)** is excluded unless the viva demo shows the P9 ensemble's 518-px explanations.
   - If it does, B5 is added by dated amendment before the P11 run, as the approved audit plan specifies. It would use the P6 design on the same 49 development images, with its run time measured in a dry run. If the maps fail, the result is reported as "not shown to be faithful".
   - Otherwise the report keeps the 518-px maps labelled "not re-tested".
+
+## P11 — Descriptive analyses on development data: results (`runs/p11_dev_analyses/`; code `a648f03`; raw record `4bedc49`)
+
+**Status.** Post-hoc, descriptive and exploratory; development out-of-fold data, single members; no hypothesis tests and no Holm correction. The plan above was approved and committed before any P11 code, and it discloses what the 2026-12-01 audit had already previewed: among other things, the under-30 gap and the source probe.
+
+**F5_R4 label.** Every F5_R4 figure below is from a fixed configuration selected on these folds (P9 Stage D). It is optimistic and not a performance estimate; it is single members, not the 15-member ensemble. The arm's only development estimate remains the Stage C nested 0.660. Accordingly, no all-images F5_R4 balanced accuracy or macro-F1 is reported; the all-image calibration figures in B3 are shown as contrasts with F5_R4 image-only. The raw record's all-images confusion matrices and per-group recalls would allow such a score to be computed. As `results.json` B1 `f5_r4_note` states, none is to be derived or quoted: it would be the optimistic Stage D score.
+
+### Run record
+- `python scripts/run_p11.py` ran once (2026-12-01), at commit `a648f03` on a clean tree, in 24 s (`log.txt`). There was no dry run.
+- **Input gates.** For every arm and seed, the predictions cover the 8,005 development images exactly once, with the committed folds and labels. An open-file audit hook allowed only the plan's files; no test-split file was opened.
+- **Check.** The stored CIs of all 13 pre-registered primary CV comparisons (26 CIs, both metrics) are reproduced with n_test/n_train = 1/3 (maximum deviation 2e-17; `results.json`, B0).
+- **Departures from the plan:** none. The code review's 15 confirmed issues were fixed before the code commit (`a648f03`; its message summarises the review and the resulting safeguards).
+
+### B0. What the cross-validation design could detect (`mde.csv`)
+
+The table gives the minimum detectable effect at 80% power, in balanced-accuracy or macro-F1 points: at α = 0.05, and in brackets at Holm's first step. The range runs over each family's primary comparisons.
+
+| Pre-registered family | Balanced accuracy | Macro-F1 | "Equivalent" reachable? |
+|---|---|---|---|
+| P3, H1 (m = 3) | 2.7–5.0 (3.7–6.8) | 3.2–5.5 (4.4–7.6) | no (0 of 3) |
+| P3b, Objective 6 (m = 2) | 3.8–7.8 (4.6–9.5) | 5.7–7.8 (7.0–9.5) | no (0 of 2) |
+| P4, H2 (m = 3) | 8.4–10.5 (11.5–14.4) | 5.5–8.4 (7.5–11.5) | no (0 of 3) |
+| P7 (m = 3) | 2.6–4.4 (3.5–6.0) | 2.1–4.6 (2.8–6.2) | no (0 of 3) |
+| P9 (m = 2) | 5.7–8.9 (6.9–10.9) | 2.4–7.4 (3.0–9.1) | no (0 of 2) |
+
+- **"Equivalent"** needs both metrics' 95% CIs within ±0.02. At the observed fold SDs, no pre-registered CV comparison could have reached it, even with a mean difference of exactly 0.
+- **So "inconclusive" was the expected outcome** for any true effect smaller than a few points (H1) or about ten points (H2). The README's earlier "1–2 points" understated this.
+
+**Development-to-test shift** (B0.2). Data: committed CV records, plus stored P5 test aggregates (first use of the test split; nothing re-evaluated).
+- **Fold-to-fold variation.** Across the 17 P3 and P3b arms, the best fold lies 2.5–5.4 points above the arm's mean, and the fold SD is 1.6–4.7 points.
+- **Folds move together.** Fold scores are correlated across arms: the median pairwise Pearson r is 0.87 (minimum 0.35).
+- **The shift itself.** At member level, the 11 image-based P5 arms scored +1.9 to +4.7 points higher on test than in CV. The metadata-only arm scored −0.8.
+- **Reading.** Across arms the shifts are of the same order as the fold spread, and all 11 moved up together. Arm by arm, the shift is smaller than the arm's best fold minus its mean for 8 of the 11. For 3 it is larger:
+  - EfficientNet-B0 image-only, +4.7 against +2.6 (about 1.6 fold SDs);
+  - ResNet-50 image-only, +4.3 against +4.0;
+  - attention_maskaug, +3.1 against +2.5.
+
+  A common favourable draw of the test split is one possible explanation; it is not established. Training-set size is not the cause, because the P5 test members are the CV members themselves (P5 integrity gate).
+
+**Member-level rank of attention_maskaug among P5's 12 arms** (B0.3; stored P5 test aggregates, first use of the test split; nothing re-evaluated):
+- 7th, at 0.661, against 0.668 for the top arm.
+- At ensemble level the same arm was 1st of 12, at 0.704 (results.md, P5). So most of the P10 headline's +0.018 arm term appears only at ensemble level.
+- Any use of this about the P9 ensemble also carries the P10 label: a post-hoc second use of the test split, not a clean held-out estimate, inconclusive against P5, and +0.018 already seen in P5.
+
+### B1. Subgroups (`subgroups.csv`, `paired_differences.csv`, `dx_type_recall.csv`)
+
+**How to read.** Each value is the mean of 3 seeds. Intervals are 95% lesion-bootstrap intervals within the group (B = 2,000). Differences are paired with the same-resolution image-only arm, on the same resamples.
+
+**Melanoma recall by age band:**
+
+| Age band | Melanoma images | 224 px image-only | 224 px attention | Difference | 518 px image-only (F5_R4) | 518 px prototype configuration (F5_R4) | Difference |
+|---|---|---|---|---|---|---|---|
+| < 30 | 21 (10 lesions) | 0.60 [0.24, 0.91] | 0.22 [0.05, 0.46] | −0.38 [−0.67, −0.10] | 0.44 [0.18, 0.75] | 0.21 [0.00, 0.55] | −0.24 [−0.47, −0.05] |
+| 30–39 | 53 | 0.40 [0.23, 0.57] | 0.30 [0.15, 0.45] | −0.10 [−0.22, +0.01] | 0.35 [0.19, 0.53] | 0.27 [0.12, 0.43] | −0.08 [−0.17, −0.02] |
+| 40–49 | 103 | 0.43 | 0.45 | +0.02 [−0.03, +0.08] | 0.51 | 0.49 | −0.02 [−0.07, +0.03] |
+| 50–59 | 205 | 0.62 | 0.65 | +0.03 [−0.01, +0.07] | 0.67 | 0.69 | +0.02 [−0.02, +0.05] |
+| 60–69 | 187 | 0.60 | 0.60 | +0.00 [−0.04, +0.05] | 0.57 | 0.61 | +0.05 [+0.01, +0.09] |
+| ≥ 70 | 332 | 0.61 | 0.62 | +0.01 [−0.02, +0.04] | 0.65 | 0.68 | +0.03 [−0.00, +0.06] |
+
+**Notes to the table:**
+- **Missing age** covers 2 melanoma images, which are not interpreted.
+- **Age 0** (35 images, none of them melanomas) is kept in < 30.
+- **Under-30 melanomas.** The 21 images are aged 20–25 and come from 10 lesions (`train.csv`, `validation.csv`).
+
+**The other side of the trade-off.** In the same bands, the fusion arms raise fewer false melanoma alarms in young patients and more in older ones:
+
+| Age band | False-melanoma rate, 224 px image-only → attention | Difference | 518 px image-only → prototype configuration | Difference |
+|---|---|---|---|---|
+| < 30 | 0.127 → 0.032 | −0.096 [−0.121, −0.070] | 0.105 → 0.032 | −0.073 [−0.095, −0.051] |
+| 30–39 | 0.088 → 0.045 | −0.043 [−0.057, −0.029] | 0.061 → 0.048 | −0.013 [−0.023, −0.003] |
+| 60–69 | 0.126 → 0.156 | +0.030 [+0.016, +0.045] | 0.083 → 0.121 | +0.038 [+0.026, +0.050] |
+| ≥ 70 | 0.167 → 0.182 | +0.015 [+0.002, +0.028] | 0.127 → 0.158 | +0.031 [+0.019, +0.043] |
+
+**Reading.** In development data, both metadata-fusion arms detect fewer melanomas than image-only in patients under 40. That includes the configuration the prototype runs. At the same time they raise fewer false alarms there, and the reverse from about 50 years on. This fits a learned age prior: melanoma is rare under 30 in the development pool (21 of 518 images).
+- It is a trade-off, not a uniform harm.
+- It rests on few lesions under 30, so the intervals are wide.
+- The under-30 band was chosen knowing the audit's preview.
+- Single members, not the ensembles.
+- It was not examined on test.
+
+**Other groups:**
+- **Sex.** Balanced accuracy (all 7 classes in both groups) is lower for males than females in every arm, image-only included:
+  - female 0.666 / 0.678 / 0.702 / 0.697;
+  - male 0.583 / 0.587 / 0.638 / 0.658, in the order 224 px image-only, attention, 518 px image-only (F5_R4), prototype configuration (F5_R4).
+
+  Because the gap is there without metadata, metadata do not cause it. The class and source mix by sex was not analysed.
+- **Site.** Face has the lowest melanoma recall among the sites with at least 20 melanoma images, for every arm: 0.39–0.44 (90 melanoma images). Scalp (9 melanoma images) and ear (13) are reported but not interpreted.
+- **Source.** vidir_molemax melanoma recall is 0.11 (224 px image-only) and 0.12 (attention), against 0.21 and 0.19 at 518 px (F5_R4); there are 19 images and the intervals reach 0.00–0.40. The other sources range from 0.52 to 0.72. The 224-px values match P8 §D.
+- **Diagnosis type.** It is confounded with class, so only recall per (dx_type, class) is reported. nv recall is 0.98–0.99 for follow-up labels against 0.61–0.69 for histopathology labels. This mixes label source, acquisition source and difficulty, and it is not a label-quality estimate.
+
+### B2. Source probe (`results.json` B2, `molemax_melanomas.csv`, `figures/source_probe.png`)
+
+**Results.** A lesion-grouped logistic probe recovers the acquisition source from the frozen image features (chance for 4 sources: 0.25):
+
+| Features | All images | Within nv | molemax vs modern, among nv |
+|---|---|---|---|
+| F0 (224-px CLS) | 0.950 | 0.949 | 0.976 |
+| F5 (518-px CLS + patch mean) | 0.986 | 0.987 | 0.993 |
+
+The values are balanced accuracies, with no convergence warnings.
+
+**The 19 vidir_molemax melanoma images:**
+- **Source recognised:** the probe's mean p(vidir_molemax) is 0.78 (F0) and 0.88 (F5).
+- **Read as nevi:** the four arms' mean p(nv) is 0.71–0.81.
+
+**Reading.** The source, and so a "molemax look ⇒ nv" rule, is linearly available to every model built on these DINOv2 features, even within one class. This makes a source shortcut a plausible explanation of the molemax melanoma misses. It does not show that the models use it: decodable is not the same as used.
+
+### B3-lite. Calibration of single members (`calibration.csv`, `figures/reliability_top_label*.png`)
+
+**Top-label ECE.** Out-of-fold, pooled over folds per seed, 15 bins:
+
+| | 224 px image-only | 224 px attention | 518 px image-only (F5_R4) | Prototype configuration (F5_R4) |
+|---|---|---|---|---|
+| Single members | 0.120–0.132 | 0.139–0.148 | 0.094–0.098 | 0.107–0.124 |
+| 3-seed averages | 0.096 | 0.096 | 0.080 | 0.084 |
+
+The 3-seed averages are the same fold's three members, not the 15-member ensemble. Melanoma class-wise ECE of single members is 0.069–0.095.
+
+**Reading.**
+- Single members are over-confident, as already reported (README, Calibration). Averaging even three members lowers ECE.
+- None of this was recalibrated, and none of it measures the 15-member ensembles or anything on test.
+- These pooled values are not identical to the per-run means in P3: for attention, 0.139–0.148 here against 0.143 there.
+
+### What can and cannot be concluded
+
+**Can:**
+1. The pre-registered CV comparisons could detect only effects of several points, and "equivalent" was out of reach in every one. The "inconclusive" verdicts are what this design predicts for small effects.
+2. In development data, the two attention-fusion arms analysed trade melanoma sensitivity in young patients for fewer false alarms. This holds for the configuration the prototype runs (F5_R4, single members).
+3. The acquisition source is almost perfectly decodable from the frozen features.
+4. For most arms the development-to-test shift is no larger than the best development fold. For three, including the CNN baselines and the prototype's arm, it is larger.
+
+**Cannot:**
+- any statement about test-set subgroups;
+- any statement about the 15-member ensembles;
+- that the models use the source;
+- the clinical impact of the age trade-off;
+- performance across skin types (no skin-type field).
+
+**Action**, fixed in the plan: caveat text only, in the README, the prototype report and the final report. No model change, threshold or remedy is chosen from these data.

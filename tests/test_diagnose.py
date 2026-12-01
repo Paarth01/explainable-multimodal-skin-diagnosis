@@ -95,10 +95,11 @@ class TestExplainCase(unittest.TestCase):
 
 class TestPipelineAndCaveats(unittest.TestCase):
     def test_pipeline_caveats_and_features(self):
-        from src.explain.diagnose import CALIBRATION_CAVEAT, V1_PIPELINE, caveats_for, image_features, p9_caveats, pipeline_for
+        from src.explain.diagnose import (AGE_CAVEAT, CALIBRATION_CAVEAT, V1_PIPELINE, caveats_for, image_features, p9_caveats,
+                                          pipeline_for)
         self.assertEqual(pipeline_for({}), V1_PIPELINE)
         v1 = ["P5 held-out: balanced accuracy 0.685"]
-        self.assertEqual(caveats_for({}, v1), v1 + [CALIBRATION_CAVEAT])
+        self.assertEqual(caveats_for({}, v1), v1 + [CALIBRATION_CAVEAT, AGE_CAVEAT])
         p9 = p9_caveats(0.66, 0.639)  # as stored in the P9 manifest before P10
         text = " ".join(p9)
         self.assertNotIn("0.685", text)            # the P5 number is never attributed to a P9 ensemble
@@ -108,8 +109,12 @@ class TestPipelineAndCaveats(unittest.TestCase):
         stored = json.loads((ROOT / "artifacts" / "attention_maskaug_ensemble_p9" / "manifest.json").read_text(encoding="utf-8"))
         for manifest in ({"caveats": p9}, stored):
             shown = caveats_for(manifest, v1)
-            self.assertEqual(len(shown), len(manifest["caveats"]) + 1)  # + the calibration caveat
+            self.assertEqual(len(shown), len(manifest["caveats"]) + 2)  # + the calibration and young-patient caveats
             shown_text = " ".join(shown)
+            self.assertIn("Under 30", shown_text)
+            for label in ("not a performance estimate", "not the 15-member", "single members of the P5 ensemble"):
+                self.assertIn(label, AGE_CAVEAT)  # true for both ensembles; F5_R4 label complete
+            self.assertNotIn("this ensemble", AGE_CAVEAT)
             self.assertIn("not recalibrated", shown_text)
             self.assertIn("highest clean test balanced accuracy of P5's 12 arms", shown_text)  # the arm was chosen after P5
             p10 = next(c for c in shown if c.startswith("Test result (P10"))

@@ -73,22 +73,31 @@ P10_TEST_CAVEAT = (
     "project's pre-registered held-out result (P5) belongs to the earlier 224-px ensemble.")
 CALIBRATION_CAVEAT = ("Probabilities come from class-weighted training and were not recalibrated: they are model scores, "
                       "not clinical risks.")  # added 2026-12-01 (audit d2-05); appended for every ensemble
+AGE_CAVEAT = (  # P11 (docs/results.md, P11 B1; post-hoc, development data, single models); appended for every ensemble
+    "Young patients (P11; post-hoc, development out-of-fold data, single models, not the 15-member ensembles): "
+    "attention-based metadata fusion detected fewer melanomas than the image-only model in patients under 40. Under 30 "
+    "(21 melanoma images, 10 lesions; wide intervals), melanoma recall was 0.21 for single members of the P9 ensemble's "
+    "configuration against 0.44 for 518-px image-only (F5_R4: a configuration selected on these folds, optimistic and not "
+    "a performance estimate), and 0.22 against 0.60 for single members of the P5 ensemble's 224-px attention arm. In "
+    "return these fusion models raised fewer false melanoma alarms there. Read a low melanoma probability for a young "
+    "patient with extra caution.")
 
 
 def caveats_for(manifest: dict, v1_caveats: list[str]) -> list[str]:
     """Report caveats: the ensemble's own (P9 manifests carry them) or, for the P5 ensemble, the v1 list, which is
     the only one that quotes the P5 held-out result. The P9 manifest's stored "no held-out test estimate" caveat
     predates P10 and is replaced by the P10 result, keeping the development-CV estimate it carried (from the
-    manifest); the artifact itself is never edited. CALIBRATION_CAVEAT is appended in both cases."""
+    manifest); the artifact itself is never edited. CALIBRATION_CAVEAT and AGE_CAVEAT are appended in both cases."""
     if "caveats" not in manifest:
-        return list(v1_caveats) + [CALIBRATION_CAVEAT]
+        return list(v1_caveats) + [CALIBRATION_CAVEAT, AGE_CAVEAT]
     replacement = P10_TEST_CAVEAT
     dev = manifest.get("development_cv_estimate")
     if dev:
         replacement += (" Development cross-validation estimate of the P9 procedure for this arm (single models, metadata "
                         f"as recorded): balanced accuracy {dev['balanced_accuracy']:.3f}, macro-F1 {dev['macro_f1']:.3f} "
                         "(docs/results.md, P9).")
-    return [replacement if c.startswith(STORED_NO_TEST_CAVEAT) else c for c in manifest["caveats"]] + [CALIBRATION_CAVEAT]
+    return ([replacement if c.startswith(STORED_NO_TEST_CAVEAT) else c for c in manifest["caveats"]]
+            + [CALIBRATION_CAVEAT, AGE_CAVEAT])
 
 
 def p9_caveats(balanced_accuracy: float, macro_f1: float) -> list[str]:
