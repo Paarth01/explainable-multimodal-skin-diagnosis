@@ -1,0 +1,81 @@
+{
+  "image": "data\\raw\\HAM10000\\images\\ISIC_0026963.jpg",
+  "metadata_used": {
+    "age": 65.0,
+    "sex": "male",
+    "site": "face"
+  },
+  "metadata_entered": {
+    "age": "65",
+    "sex": "male",
+    "site": "face"
+  },
+  "prediction": "bkl",
+  "probabilities": {
+    "bkl": 0.49529135958212456,
+    "mel": 0.47848054587543526,
+    "bcc": 0.014658781783511212,
+    "nv": 0.010673595094447163,
+    "akiec": 0.0007164814254977231,
+    "vasc": 0.00013437581764518593,
+    "df": 4.486042133900282e-05
+  },
+  "member_sd": {
+    "bkl": 0.4441609137417411,
+    "mel": 0.453194493870642,
+    "bcc": 0.04736810615762442,
+    "nv": 0.014542891335762864,
+    "akiec": 0.001890908936037324,
+    "vasc": 0.0001983873243924054,
+    "df": 5.943737176866147e-05
+  },
+  "shapley_predicted_class": {
+    "image": 0.3368064204063637,
+    "age": 0.013786766054419754,
+    "sex": 0.0008706692590307363,
+    "site": 0.006395378876615636
+  },
+  "shapley_baseline_predicted_class": 0.13743211563716579,
+  "shapley_efficiency_gap": 1.654360332059568e-08,
+  "occlusion_max_drop": 0.09162851535428551,
+  "eigencam_sign_r": -0.09690323306064014,
+  "notes": [
+    "This image matches development image ISIC_0026963 (fold 3; CLS max difference 1.5e-05): 9 of the 15 members trained on it, 3 used it for early stopping and 3 held it out, so this is NOT an out-of-sample prediction.",
+    "Consistency check PASS: with the recorded metadata, the held-out seed-0 member reproduces its saved out-of-fold probabilities (runs/p9_improvement/F5_R4/attention_maskaug/predictions.npz) to 1.8e-08 (tolerance 0.0001).",
+    "EigenCAM's orientation is weakly determined for this image (|r| = 0.10); its hot and cold regions could be swapped."
+  ],
+  "caveats": [
+    "Research prototype; not a medical device and not for clinical decisions.",
+    "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
+    "No held-out test estimate exists for this ensemble: it was built in P9, after the test set had been used once (P5), and was never evaluated on it. Development cross-validation estimate of the P9 procedure for this arm (single models): balanced accuracy 0.660, macro-F1 0.639 (docs/results.md, P9), with metadata as recorded (\"unknown\" kept). The default recoding of \"unknown\" to missing was not evaluated for this ensemble (the P8 addendum evaluated it for the P5 ensemble only). The P5 held-out result belongs to the earlier 224-px ensemble.",
+    "Attention fusion was not shown to improve on the image-only model (H1 not supported in P3, P5 or P9).",
+    "Trained with masking augmentation, so missing sex or site (including \"unknown\" recoded as missing) are inputs it has seen in training.",
+    "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
+    "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
+    "Occlusion uses grey blocks the model never saw in training; maps are nearly flat for very confident predictions. The P6 faithfulness checks were run on the 224-px P3 model; the 518-px explanations were not re-tested."
+  ],
+  "ensemble": "artifacts\\attention_maskaug_ensemble_p9",
+  "pipeline": {
+    "feature_set": "F5",
+    "unit": "s518c518",
+    "crop": 518,
+    "views": [
+      "orig"
+    ],
+    "representation": "cls+patch_mean",
+    "processor_overrides": {
+      "size": {
+        "shortest_edge": 518
+      },
+      "crop_size": {
+        "height": 518,
+        "width": 518
+      }
+    },
+    "tau": 0.0,
+    "layout": "[CLS (768), patch mean (768)] float32; patch mean = last_hidden_state[:, 1:].mean(1)",
+    "view_definition": "PIL image flipped before the processor (orig, hflip=left-right, vflip=top-bottom, hvflip=both)"
+  },
+  "development_consistency_check_max_abs_diff": 1.7806423002753036e-08,
+  "ensemble_manifest_commit": "37ae730c58334d88862280f7e847993eaa3badfd"
+}

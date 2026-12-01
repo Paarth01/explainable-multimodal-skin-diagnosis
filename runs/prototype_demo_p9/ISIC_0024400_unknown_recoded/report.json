@@ -1,0 +1,82 @@
+{
+  "image": "data\\raw\\HAM10000\\images\\ISIC_0024400.jpg",
+  "metadata_used": {
+    "age": 75.0,
+    "sex": "female",
+    "site": null
+  },
+  "metadata_entered": {
+    "age": "75",
+    "sex": "female",
+    "site": "unknown"
+  },
+  "prediction": "mel",
+  "probabilities": {
+    "mel": 0.8456087408716688,
+    "bkl": 0.1511566639044089,
+    "nv": 0.0028902888195472287,
+    "akiec": 0.00014259638031023587,
+    "bcc": 0.00011787289295348704,
+    "vasc": 4.315244826384248e-05,
+    "df": 4.06846828474413e-05
+  },
+  "member_sd": {
+    "mel": 0.29903962463814476,
+    "bkl": 0.2973816343753244,
+    "nv": 0.0029652970533500804,
+    "akiec": 0.00026538198190704604,
+    "bcc": 0.0002611922278899498,
+    "vasc": 7.906080060203472e-05,
+    "df": 3.6565709061176236e-05
+  },
+  "shapley_predicted_class": {
+    "image": 0.6961709780213234,
+    "age": 0.009419767228135789,
+    "sex": -0.0003139277761385934,
+    "site": -0.001001450636842836
+  },
+  "shapley_baseline_predicted_class": 0.1413333756227412,
+  "shapley_efficiency_gap": 1.587550091386447e-09,
+  "occlusion_max_drop": 0.13559395147839604,
+  "eigencam_sign_r": 0.32802449010941903,
+  "notes": [
+    "site \"unknown\" was recoded as missing (recorded \"unknown\" values push the model towards nv; see results.md P4-P6)",
+    "This image matches development image ISIC_0024400 (fold 2; CLS max difference 1.1e-05): 9 of the 15 members trained on it, 3 used it for early stopping and 3 held it out, so this is NOT an out-of-sample prediction.",
+    "Consistency check PASS: with the recorded metadata, the held-out seed-0 member reproduces its saved out-of-fold probabilities (runs/p9_improvement/F5_R4/attention_maskaug/predictions.npz) to 8.4e-09 (tolerance 0.0001).",
+    "The metadata used (age 75.0, sex female, site missing) differ from the record (age 75.0, sex female, site unknown); the report uses the metadata used."
+  ],
+  "caveats": [
+    "Research prototype; not a medical device and not for clinical decisions.",
+    "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
+    "No held-out test estimate exists for this ensemble: it was built in P9, after the test set had been used once (P5), and was never evaluated on it. Development cross-validation estimate of the P9 procedure for this arm (single models): balanced accuracy 0.660, macro-F1 0.639 (docs/results.md, P9), with metadata as recorded (\"unknown\" kept). The default recoding of \"unknown\" to missing was not evaluated for this ensemble (the P8 addendum evaluated it for the P5 ensemble only). The P5 held-out result belongs to the earlier 224-px ensemble.",
+    "Attention fusion was not shown to improve on the image-only model (H1 not supported in P3, P5 or P9).",
+    "Trained with masking augmentation, so missing sex or site (including \"unknown\" recoded as missing) are inputs it has seen in training.",
+    "Attention weights are not importance and are not shown. Shapley values are interventional and approximate per case.",
+    "EigenCAM is class-agnostic (backbone-level): it does not show why the model chose a class.",
+    "Occlusion uses grey blocks the model never saw in training; maps are nearly flat for very confident predictions. The P6 faithfulness checks were run on the 224-px P3 model; the 518-px explanations were not re-tested."
+  ],
+  "ensemble": "artifacts\\attention_maskaug_ensemble_p9",
+  "pipeline": {
+    "feature_set": "F5",
+    "unit": "s518c518",
+    "crop": 518,
+    "views": [
+      "orig"
+    ],
+    "representation": "cls+patch_mean",
+    "processor_overrides": {
+      "size": {
+        "shortest_edge": 518
+      },
+      "crop_size": {
+        "height": 518,
+        "width": 518
+      }
+    },
+    "tau": 0.0,
+    "layout": "[CLS (768), patch mean (768)] float32; patch mean = last_hidden_state[:, 1:].mean(1)",
+    "view_definition": "PIL image flipped before the processor (orig, hflip=left-right, vflip=top-bottom, hvflip=both)"
+  },
+  "development_consistency_check_max_abs_diff": 8.367765702566032e-09,
+  "ensemble_manifest_commit": "37ae730c58334d88862280f7e847993eaa3badfd"
+}
