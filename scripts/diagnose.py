@@ -29,7 +29,8 @@ import torch
 from PIL import Image, ImageDraw, ImageFont
 
 from src.baselines.image_baseline import CLASSES
-from src.explain.diagnose import PLAYERS, caveats_for, explain_case, image_features, pipeline_for, prepare_metadata
+from src.explain.diagnose import (PLAYERS, caveats_for, explain_case, image_features, missing_label, pipeline_for,
+                                  prepare_metadata)
 from src.explain.xai import GRID, dino_tokens, load_dinov2, occlude, overlay
 from src.models.ensemble import Ensemble
 from src.training.trainer import predict_proba
@@ -112,6 +113,8 @@ def main(argv=None) -> None:
     a = ap.parse_args(argv)
     if a.out.exists():
         sys.exit(f"{a.out} exists; refusing to overwrite.")
+    ens_path = a.ensemble.resolve()
+    ensemble_label = str(ens_path.relative_to(ROOT)) if ens_path.is_relative_to(ROOT) else ens_path.name  # no local paths
     ens = Ensemble(a.ensemble)
     torch.set_num_threads(int(ens.manifest["environment"]["torch_threads"]))
     try:
@@ -125,8 +128,9 @@ def main(argv=None) -> None:
         notes.append(f'site "{site_used}" was not seen in training: it is encoded as unseen (flag 0)')
     for field, value in (("sex", meta["sex"].iloc[0]), ("site", site_used)):
         if value == "unknown":
-            notes.append(f'{field} "unknown" was kept (--keep-unknown): it uses the trained "unknown" input, which pushes '
-                         "the model towards nv (results.md P4-P6).")
+            notes.append(f'{field} "unknown" was kept (--keep-unknown): it uses the trained "unknown" input. Recorded '
+                         '"unknown" values pushed every earlier model without reliability masking towards nv '
+                         "(results.md P4-P6; not measured for the 518-px ensemble).")
     pipe = pipeline_for(ens.manifest)
     caveats = caveats_for(ens.manifest, CAVEATS_V1)
     crop = int(pipe["crop"])
@@ -196,7 +200,7 @@ def main(argv=None) -> None:
                                ("site", meta["localization"].iloc[0], "site")):
         if value is None or (isinstance(value, float) and np.isnan(value)):
             labels[player] = (f"{player} (not provided: training median used)" if player == "age" else
-                              f"{player} (not provided: encoded by a 'missing' input this model never saw in training)")
+                              missing_label(player, float(ens.manifest["config"]["mask_p"])))
         else:
             labels[player] = player
     if unseen_site:
@@ -211,7 +215,7 @@ def main(argv=None) -> None:
               "shapley_predicted_class": phi, "shapley_baseline_predicted_class": float(r["shapley_baseline"][r["predicted_index"]]),
               "shapley_efficiency_gap": r["efficiency_gap"], "occlusion_max_drop": occ_max,
               "eigencam_sign_r": float(r["eigencam_sign_r"]), "notes": notes, "caveats": caveats,
-              "ensemble": str(a.ensemble), "pipeline": pipe,
+              "ensemble": ensemble_label, "pipeline": pipe,
               "development_consistency_check_max_abs_diff": check, "ensemble_manifest_commit": ens.manifest["environment"]["git_commit"]}
     (a.out / "report.json").write_text(json.dumps(report, indent=2, default=float), encoding="utf-8")
     lines = [f"# Diagnosis report (research prototype): {image_id}", "",

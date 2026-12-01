@@ -101,10 +101,16 @@ class TestPipelineAndCaveats(unittest.TestCase):
         text = " ".join(p9)
         self.assertNotIn("0.685", text)            # the P5 number is never attributed to a P9 ensemble
         self.assertIn("No held-out test estimate", text)
+        self.assertIn("recoding of \"unknown\" to missing was not evaluated for this ensemble", text)
+        from src.explain.diagnose import missing_label
+        self.assertIn("seen in training", missing_label("sex", 0.25))
+        self.assertIn("never saw", missing_label("sex", 0.0))
         tokens = np.random.default_rng(0).normal(size=(3, 1370, 768)).astype(np.float32)
         self.assertEqual(image_features(tokens, "cls").shape, (3, 768))
         f = image_features(tokens, "cls+patch_mean")
-        np.testing.assert_allclose(f[:, 768:], tokens[:, 1:].mean(1), rtol=1e-6)
+        import torch  # exactly the extractor's operation (src/feature_extraction/dinov2_multiview.py)
+        np.testing.assert_array_equal(f[:, 768:], torch.from_numpy(tokens)[:, 1:, :].mean(1).numpy())
+        np.testing.assert_array_equal(f[:, :768], tokens[:, 0])
         with self.assertRaises(ValueError):
             pipeline_for({"pipeline": {**V1_PIPELINE, "views": ["orig", "hflip"]}})
 

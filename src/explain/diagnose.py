@@ -73,7 +73,9 @@ def p9_caveats(balanced_accuracy: float, macro_f1: float) -> list[str]:
         "Trained on HAM10000 dermoscopic images (7 classes) only; other image types or diseases are out of scope.",
         "No held-out test estimate exists for this ensemble: it was built in P9, after the test set had been used once "
         "(P5), and was never evaluated on it. Development cross-validation estimate of the P9 procedure for this arm "
-        f"(single models): balanced accuracy {balanced_accuracy:.3f}, macro-F1 {macro_f1:.3f} (docs/results.md, P9). "
+        f"(single models): balanced accuracy {balanced_accuracy:.3f}, macro-F1 {macro_f1:.3f} (docs/results.md, P9), "
+        "with metadata as recorded (\"unknown\" kept). The default recoding of \"unknown\" to missing was not evaluated "
+        "for this ensemble (the P8 addendum evaluated it for the P5 ensemble only). "
         "The P5 held-out result belongs to the earlier 224-px ensemble.",
         "Attention fusion was not shown to improve on the image-only model (H1 not supported in P3, P5 or P9).",
         "Trained with masking augmentation, so missing sex or site (including \"unknown\" recoded as missing) are inputs "
@@ -89,7 +91,16 @@ def image_features(tokens: np.ndarray, representation: str) -> np.ndarray:
     """(B, T, 768) last_hidden_state -> (B, D) model input: CLS, or [CLS, mean of the patch tokens] (P9)."""
     if representation == "cls":
         return tokens[:, 0]
-    return np.concatenate([tokens[:, 0], tokens[:, 1:].mean(axis=1)], axis=1)
+    import torch  # the extractor's exact operation (dinov2_multiview: h[:, 1:, :].mean(1) in torch float32)
+    return np.concatenate([tokens[:, 0], torch.from_numpy(tokens[:, 1:]).mean(1).numpy()], axis=1)
+
+
+def missing_label(player: str, mask_p: float) -> str:
+    """Report label for a sex or site that was not provided. Masking-augmented members (mask_p > 0) were trained
+    with the missing encoding; the others never saw it."""
+    if mask_p > 0:
+        return f"{player} (not provided: encoded as missing, seen in training through masking augmentation)"
+    return f"{player} (not provided: encoded by a 'missing' input this model never saw in training)"
 
 
 def groups_for(names: list[str]) -> list[list[int]]:

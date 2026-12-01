@@ -23,7 +23,7 @@ from sklearn.preprocessing import StandardScaler
 from src.baselines.image_baseline import CLASSES
 from src.data.dataset import load_dev, load_folds
 from src.data.p9_features import FEATURE_SETS, with_feature_set
-from src.feature_extraction.dinov2_multiview import UNITS
+from src.feature_extraction.dinov2_multiview import processor_kwargs
 from src.models.ensemble import Ensemble, save_ensemble
 from src.explain.diagnose import p9_caveats
 from src.training.cv import environment, prepare_fold
@@ -35,15 +35,38 @@ ARM = "attention_maskaug"  # pre-declared prototype arm (plan)
 P9 = ROOT / "runs" / "p9_improvement"
 OUT = ROOT / "artifacts" / "attention_maskaug_ensemble_p9"
 N_BG, BG_SEED = 50, 101  # as the P5 ensemble (P6 background A), drawn from each fold's training rows
+LOG = ROOT / "runs" / "console_logs" / "p9_stage_d.log"
+INPUTS = ["data/processed/HAM10000/image_features/p9", "runs/p9_improvement",  # must be committed and unmodified
+          "data/processed/HAM10000/image_features/dinov2_train_embeddings.npy",
+          "data/processed/HAM10000/image_features/dinov2_validation_embeddings.npy"]
+
+
+class Tee:
+    def __init__(self, stream, file):
+        self.stream, self.file = stream, file
+
+    def write(self, data):
+        self.stream.write(data)
+        self.file.write(data)
+        self.file.flush()
+
+    def flush(self):
+        self.stream.flush()
+        self.file.flush()
 
 
 def main(out: Path = OUT) -> None:
-    if out.exists():
-        sys.exit(f"{out} exists; refusing to overwrite.")
+    import subprocess
+    staging = out.with_name(out.name + ".unverified")
+    if out.exists() or staging.exists():
+        sys.exit(f"{out} (or its .unverified staging folder) exists; refusing to overwrite.")
+    torch.set_num_threads(4)
     env = environment()
     if env["git_dirty"] is not False:
         sys.exit("src/, scripts/ or tests/ has uncommitted changes; commit first.")
-    torch.set_num_threads(4)
+    status = subprocess.run(["git", "status", "--porcelain", "--", *INPUTS], cwd=ROOT, capture_output=True, text=True)
+    if status.returncode != 0 or status.stdout.strip():
+        sys.exit("The P9 features or runs/p9_improvement are uncommitted or modified; commit them first.")
     res = {candidate_name(f, r): json.loads((P9 / candidate_name(f, r) / ARM / "results.json").read_text(encoding="utf-8"))
            for f, r in CANDIDATES}
     choice, scores = select_pooled(res, list(range(5)))
@@ -79,12 +102,14 @@ def main(out: Path = OUT) -> None:
             members[(k, seed)] = model.eval()
     if not all(g["passed"] for g in gate):
         sys.exit("Integrity gate failed; nothing saved.")
-    shortest_edge, edge = UNITS[unit]
+    overrides = processor_kwargs(unit)
+    extraction = json.loads((ROOT / "data" / "processed" / "HAM10000" / "image_features" / "p9" /
+                             f"dinov2mv_{unit}_orig_train_manifest.json").read_text(encoding="utf-8"))
+    edge = overrides["crop_size"]["height"]
     pipeline = {"feature_set": fs, "unit": unit, "crop": edge, "views": ["orig"],
                 "representation": "cls" if cols.stop == 768 else "cls+patch_mean",
-                "processor_overrides": {"size": {"shortest_edge": shortest_edge},
-                                        "crop_size": {"height": edge, "width": edge}},
-                "tau": 0.0}
+                "processor_overrides": overrides, "tau": 0.0,
+                "layout": extraction["layout"], "view_definition": extraction["view_definition"]}
     caveats = p9_caveats(est["balanced_accuracy"], est["macro_f1"])
     config = {"mode": mode, "reliability_mask": rel, "mask_p": mask_p, "clinical_off": off, "d": D, "heads": HEADS,
               "img_dim": int(dev.x_img.shape[1]), "clin_names": dev.clin_names, "classes": CLASSES}
@@ -103,11 +128,8 @@ def main(out: Path = OUT) -> None:
             "environment": env,
             "dinov2": {"repo": "facebook/dinov2-base", "revision": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
                        "representation": f"{pipeline['representation']} of a {edge}x{edge} centre crop "
-                                         f"(shortest edge {pipeline['processor_overrides']['size']['shortest_edge']})"},
+                                         f"(shortest edge {overrides['size']['shortest_edge']})"},
             "caveat": "Members were trained on development data: predictions for development images are not out-of-sample."}
-    staging = out.with_name(out.name + ".unverified")
-    if staging.exists():
-        sys.exit(f"{staging} exists (an earlier unverified save); inspect or move it aside first.")
     save_ensemble(staging, config, fold_info, members, backgrounds, info)
     ens = Ensemble(staging)  # round trip: the loaded ensemble reproduces every member exactly
     for k in fold_info:
@@ -122,4 +144,18 @@ def main(out: Path = OUT) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import traceback
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as log_file:
+        saved = sys.stdout, sys.stderr
+        sys.stdout, sys.stderr = Tee(saved[0], log_file), Tee(saved[1], log_file)
+        try:
+            main()
+        except SystemExit as e:
+            print(f"EXIT: {e}")
+            raise
+        except BaseException:
+            traceback.print_exc()
+            raise
+        finally:
+            sys.stdout, sys.stderr = saved

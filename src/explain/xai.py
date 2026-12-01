@@ -26,7 +26,7 @@ from math import factorial
 import numpy as np
 import torch
 
-GRID, BLOCK, PATCH_GRID = 8, 28, 16
+GRID = 8  # 8 x 8 occlusion blocks: 28 x 28 px at 224 px (2 x 2 DINOv2 patches); 64-65 px at 518 px (block_edges)
 DINO = {"repo": "facebook/dinov2-base", "revision": "f9e44c814b77203eaa57a6bdbbd535f21ede1415"}
 
 
@@ -41,7 +41,7 @@ def load_dinov2():
 
 
 def dino_tokens(model, px: torch.Tensor, batch: int = 8) -> np.ndarray:
-    """(B, 257, 768) last_hidden_state: token 0 is CLS, then 16 x 16 patch tokens."""
+    """(B, T, 768) last_hidden_state: token 0 is CLS, then the patch tokens (16 x 16 at 224 px, 37 x 37 at 518 px)."""
     out = []
     with torch.inference_mode():
         for i in range(0, len(px), batch):

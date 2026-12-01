@@ -133,7 +133,8 @@ class TestOtherSizes(unittest.TestCase):
         from src.explain.xai import block_edges
         self.assertEqual(block_edges(224), [28 * i for i in range(9)])
         e = block_edges(518)
-        self.assertEqual((e[0], e[-1]), (0, 518))
+        self.assertEqual(e, [0, 65, 130, 194, 259, 324, 389, 453, 518])
+        self.assertTrue(torch.equal(occlude(torch.ones(3, 518, 518), range(64)), torch.zeros(3, 518, 518)))
         px = torch.ones(3, 518, 518)
         out = occlude(px, [63])
         self.assertEqual(float(out[:, e[7]:, e[7]:].abs().sum()), 0.0)
