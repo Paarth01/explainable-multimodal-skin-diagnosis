@@ -1,6 +1,6 @@
 # P10 — Second test-set evaluation: the P9 prototype ensemble (protocol)
 
-**Status: APPROVED by the project owner on 2026-12-01** (v2, after review by 3 lenses with skeptics; every confirmed finding applied). D2 was approved as written in §8: only a "worse" C1 reverts the default, and the melanoma guard was not added. The code is next (§7 step 3). No 518-px test feature, P9 test prediction or P9 test metric has been computed. Test images are touched only after the `p10-approved` tag and the owner's final go-ahead.
+**Status: APPROVED by the project owner on 2026-12-01** (v2, after review by 3 lenses with skeptics; every confirmed finding applied). D2 was approved as written in §8: only a "worse" C1 reverts the default, and the melanoma guard was not added. **Code reviewed and both dry runs passed (§7 steps 3–4; records below). This commit is tagged `p10-approved`; the owner's final go-ahead (§7 step 5) is pending.** Wording corrected since the approval, all procedural: how `TestRealData` is excluded (§6.5; pytest is not installed); and, from the code review, `FEATURE_TAG` (§5 G4), when attempt folders are committed (§7) and the limits of D3's enforcement (§0). No 518-px test feature, P9 test prediction or P9 test metric has been computed.
 
 ## 0. Why this exists, and what it costs
 
@@ -246,3 +246,32 @@ The P9 artifact folder, including `manifest.json`, is not edited; `diagnose.py` 
 | Runner (no retraining) | a few minutes |
 
 Plus the code review, the write-up and its audit.
+
+## Review and dry-run records (§7 steps 3–4, 2026-12-01; dry-run numbers discarded)
+
+**Code review** (3 lenses with skeptics: protocol conformance, test-data safety, correctness; code `f0b578b`). 17 of 21 findings were confirmed or partly confirmed, and all were applied in `28eb260`.
+- **Main fix.** G4 checks the features against `FEATURE_TAG` (`p10-approved`), not against the runner's current approval tag, and hashes the extractor files as committed at that tag. Before the fix, any fix tag would have made G4 fail on every later attempt.
+- **Other fixes:**
+  - dry runs refuse real test hashes;
+  - G1 and G3 record per-member results before stopping, and R1 keeps the recomputed P5 values;
+  - secondary p-values are uncorrected (`p_holm` None, as in P5);
+  - the recoded block and the descriptive results are limited to §2's closed list;
+  - the git guard uses `--no-renames` and a net diff, and refuses if a completed attempt exists anywhere in the history.
+- **Verified by hashing, unchanged:** the pinned P5 lock-manifest and `results.json` hashes in the runner equal the files and P5's logged line.
+
+**Dry run (a), extraction** (`28eb260`). The test-extraction path ran on the first 20 validation images, standing in as the "test" list.
+- Both units equal P9's committed validation rows exactly (`s256c224` and `s518c518`).
+- The `s256c224` CLS gate against `dinov2_validation_embeddings.npy` is 0.0.
+- Speed: 0.39 s/image (224 px) and 2.2 s/image (518 px).
+
+**Dry run (b), runner** (`28eb260`).
+- **Stand-in P5 attempt.** Built by `scripts/dry_run_test.py` with unchanged P5 code (`git diff p5-approved` empty for the four P5 files). All 180 members passed P5's gate, and it took about 31 min.
+- **P10 runner, on the stand-in:**
+  - G1: 15 of 15 exact;
+  - G2 passed;
+  - G3: the saved P5 ensemble reproduced the stand-in lock's 15 member arrays exactly;
+  - G4: the CLS gate, recomputed, is 0.0;
+  - the prediction lock was written, and R1 reproduced the stand-in P5 results exactly;
+  - scoring, `results.json` and the D2 field were all produced.
+- **Crash rule.** A second attempt, beside a copy of the first without `COMPLETE`, reproduced `M_P9.npz` (32 arrays), `M_P5_recoded.npz` (16 arrays) and `results.json` exactly.
+- Neither dry run opened `runs/p5_test/` or any real test file. Their numbers are in-sample and were discarded.
