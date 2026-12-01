@@ -9,20 +9,27 @@ The repository also contains:
 - an extension that is not in the synopsis: robustness to missing, "unknown" and unseen metadata (reliability masking);
 - an explainability study: EigenCAM, occlusion with faithfulness tests, and exact grouped Shapley values.
 
-**Positioning.** Metadata-driven attention or gating of image features, missingness indicators and quality-aware fusion all have prior work, including a peer-reviewed MetaBlock extension for missing metadata (2025) and 2026 preprints on metadata masking and availability-aware fusion for skin lesions (see [docs/synopsis_errata.md](docs/synopsis_errata.md), "Prior work and references to add"). The contribution here is the controlled, pre-registered study and its results, not a new fusion block.
+**Positioning.** Metadata-driven attention or gating of image features, missingness indicators and quality-aware fusion all have prior work, including a peer-reviewed MetaBlock extension for missing metadata (2025) and two 2026 arXiv papers on metadata masking and availability-aware fusion for skin lesions, one reported by its authors as accepted at MMM 2027 (see [docs/synopsis_errata.md](docs/synopsis_errata.md), "Prior work and references to add"; checked references in [docs/references.md](docs/references.md)). The contribution here is the controlled, pre-registered study and its results, not a new fusion block.
 
 Every result in this README comes from a committed run under `runs/` and is reported in full, with CIs and caveats, in [docs/results.md](docs/results.md). The withdrawn and fabricated figures listed below are documented in [docs/provenance.md](docs/provenance.md).
+
+## Quick start
+
+- **Get it.** Clone with git, not as a ZIP download: one unit test and the P9 scripts need the git history. Then follow [Setup](#setup-windows-11-cpu-only).
+- **Test.** `python -m unittest discover -s tests -p "test_*.py"` reads no test-split file ([Running the tests](#running-the-tests)).
+- **Prototype.** `python scripts/diagnose.py --image <a development image> --age 65 --sex male --site face --out $env:TEMP\my_case` writes a report ([Single-case prototype](#single-case-prototype)). It is a research prototype, not a medical device.
+- **Never run** `scripts/run_test.py`, `scripts/run_p10_test.py` or `scripts/extract_p10_test_features.py`: the test set is spent ([Rules](#rules-for-anyone-continuing-this-work)).
 
 ## Results at a glance
 
 **Held-out test set:** 2,008 images and 1,494 lesions, lesion-grouped. Used for the pre-registered comparisons in P5, and a second and final time in P10 to compare the two prototype ensembles (a disclosed deviation; see below). Each model is a cross-validation ensemble of 15 members.
 
 **Headline: the prototype's model on the test set (P10).** The model the prototype runs (frozen DINOv2 at 518 px + attention fusion with masking augmentation; a 15-member ensemble) scored **accuracy 0.813, balanced accuracy 0.711 [0.665, 0.760], macro-F1 0.694 [0.645, 0.734] and macro AUROC 0.962** on the 2,008 test images (accuracy has no CI and is dominated by nv, 67% of test images; the decision metrics are balanced accuracy and macro-F1).
-- **How to read it.** This is a post-hoc, pre-registered second use of the test split (P10). The comparison that produced it also kept this ensemble as the prototype default, and its arm was chosen after the P5 test results were known, when it already had the highest clean test balanced accuracy of P5's 12 arms (0.704), so it is not a clean held-out estimate.
+- **How to read it.** This is a post-hoc, pre-registered second use of the test split (P10). The comparison that produced it also kept this ensemble as the prototype default, and its arm was chosen after the P5 test results were known, when it already had the highest clean test balanced accuracy of P5's 12 arms (0.704), so it is not a clean held-out estimate. The +0.018 arm term in the next bullet is probably mostly specific to this test split. In development CV the two arms differed by −0.001 balanced accuracy (results.md, P10). Their single members differed by only +0.006 on test (P5 record, member level). The interval above does not account for the arm already having the highest clean ensemble balanced accuracy of P5's 12 arms on this split when it was chosen.
 - **Against the earlier model.** The P5 ensemble of the proposed model scored accuracy 0.793 and balanced accuracy 0.685 on the same images; the test could not show which ensemble is better: balanced accuracy +0.026 [−0.008, +0.060], macro-F1 +0.015 [−0.020, +0.049] ("inconclusive"; the accuracy difference, +0.019, is descriptive and was not tested). +0.018 of the balanced-accuracy difference was already seen on this test split in P5 (attention_maskaug − attention).
 - **What it does not cover.** The pre-registered hypothesis tests (H1, Objective 6, H2) were decided in development CV (P3, P3b, P4) and on test in P5, below; P10 did not test them. Shown first at the project owner's request, decided on 2026-12-01 after the P10 results were known. The P10 protocol planned these numbers under their own heading (§0) and beside P5's, never in place of them (§8); putting them first is a presentation choice it did not foresee. Both are shown, and P5's verdicts are not revised.
 
-**Pre-registered evaluation (P5, the first use of the test split).**
+**Pre-registered evaluation (P5, the first use of the test split by project code).**
 
 | Model (frozen backbone + head) | Balanced accuracy [95% CI] | Macro-F1 | Macro AUROC |
 |---|---|---|---|
@@ -53,7 +60,7 @@ These are selected arms; all 12 are in docs/results.md (P5). Differences between
   - It is the largest positive site effect, but foot, ear, genital and trunk come close.
   - It also pushes the few unknown-site melanomas towards nv.
   - It is a learned dataset association, not proof of a spurious shortcut.
-- **Occlusion** maps are a faithful ordering: better than random on both deletion and insertion, with caveats.
+- **Occlusion** maps passed the pre-set checks, a "faithful ordering": better than random on both the deletion and the insertion curve (49 development images, the 224-px model). This is a consistency check under the same grey-block perturbation, not proof that the maps are correct. The default prototype's 518-px explanations were not re-tested.
 - **EigenCAM** is class-agnostic and is not shown to be faithful to the classifier. Use it only as a backbone-level visualisation.
 
 **Numbers that must not be used:**
@@ -62,7 +69,7 @@ These are selected arms; all 12 are in docs/results.md (P5). Differences between
 
 See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 
-**Improvement study (P9; development cross-validation only).**
+**Improvement study (P9; post-hoc; development cross-validation only).**
 - **Result.** On development cross-validation, a nested per-fold selection over six DINOv2 feature sets and four training recipes changed the proposed model's balanced accuracy by +0.044 (95% CI +0.002 to +0.085; 0.631 → 0.674) and macro-F1 by +0.046 (95% CI +0.028 to +0.064; 0.602 → 0.648); the study could not confirm an improvement. The selection chose 518-px features (CLS + patch-token mean) in 4 of 5 outer folds. Plain accuracy went from 0.764 to 0.787.
 - **Decision.** Both pre-registered decisions (attention and concatenation, each against its P3 version) are "inconclusive". For the proposed model, macro-F1 passed Holm correction (p = 0.004) and balanced accuracy did not (p = 0.089); the rule needs both.
 - **Cause (exploratory, uncorrected).** The one-factor contrasts point mostly to the higher resolution (224 → 518 px at equal coverage: +0.035 to +0.051 balanced accuracy across arms). Fusion was still not shown to improve on image-only (H1; attention − image-only +0.010 balanced accuracy, 95% CI −0.017 to +0.037).
@@ -81,7 +88,7 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 - test macro-F1 and accuracy with all metadata missing;
 - confusion matrices, and a forest plot of the 16 pre-registered decisions of P3, P3b, P4 and P5 (`runs/report_figures/`);
 - performance by acquisition source;
-- melanoma sensitivity at fixed specificity;
+- melanoma sensitivity at fixed specificity (the threshold is set on the evaluated fold, so it is a ranking summary, not an operating point);
 - case studies that combine image and metadata explanations;
 - the prototype's recoding of "unknown" on natural records, and melanomas imaged in two sources (P8 addendum).
 
@@ -91,7 +98,9 @@ docs/results.md opens with a summary of every synopsis objective and an index of
 
 **Design:**
 - **Development data.** 8,005 images (train + validation), split into 5 lesion-grouped, class-stratified folds. For each outer fold k, a model is trained on 3 folds, early-stopped and tuned on fold (k+1) mod 5, and evaluated on fold k (no refit). Seeds 0, 1 and 2.
-- **Test set.** 2,008 images, kept apart. The pre-registered evaluation (P5) ran under a protocol committed and tagged (`p5-approved`) before any test label, test prediction or test metric was computed; its 224-px test features had been extracted earlier and, up to P5, were never used for training, tuning or selection. A post-hoc, disclosed and pre-registered second use (P10, `p10-approved`) compared the two prototype ensembles once and, by rule D2, kept the default ensemble on that result (a test-based model choice; docs/p10_test_protocol.md).
+- **Test set.** 2,008 images, kept apart. The pre-registered evaluation (P5) ran under a protocol committed and tagged (`p5-approved`) before any test label, test prediction or test metric was computed by project code; its 224-px test features had been extracted earlier and, up to P5, were never used for training, tuning or selection. A post-hoc, disclosed and pre-registered second use (P10, `p10-approved`) compared the two prototype ensembles once and, by rule D2, kept the default ensemble on that result (a test-based model choice; docs/p10_test_protocol.md).
+  - **What "first use" rests on.** The test class counts were on record from the time the split was made. The experiments behind the withdrawn pre-baseline figures left no record of which partition they were scored on (docs/provenance.md, "Existing results and their status").
+  - **How the order is attested.** Only local commit and tag metadata and the lock hashes attest the order of plan, tag and run. The repository was first pushed to GitHub on 2026-11-30, after P5, and the P10 protocol reached GitHub after the P10 run.
 
 **Statistics:**
 - **Cross-validation comparisons** use the corrected resampled t-test (Nadeau–Bengio; 5 fold-level differences, df = 4), with Holm correction.
@@ -167,7 +176,9 @@ python -m pip install -r requirements.lock --extra-index-url https://download.py
 **Source and licence.** HAM10000 is described in P. Tschandl, C. Rosendahl and H. Kittler, "The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions", *Scientific Data* 5, 180161 (2018).
 - Its Harvard Dataverse record (doi:10.7910/DVN/DBW86T, version 4.0) gives the terms of use as the **Creative Commons Attribution-NonCommercial 4.0 International** licence.
 - The files in this repository derived from it (metadata, splits, cached features) inherit those terms.
-- No licence has been chosen for the code.
+- **This repository's licences.**
+  - **Code and documentation:** everything outside `data/`, `artifacts/` and `runs/` is under the MIT licence ([LICENSE](LICENSE)).
+  - **`data/`, `artifacts/` and `runs/`:** these hold material derived from HAM10000 (metadata, splits, features, trained weights, predictions and figures). They stay under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only, with attribution to the dataset paper above.
 
 The split CSVs, CV folds, clinical features and cached image features are committed. **Do not regenerate them.** A different library version could produce a different split, and every result depends on these exact files (hashes in [docs/provenance.md](docs/provenance.md)).
 
@@ -211,7 +222,7 @@ Each phase runner **refuses to overwrite** an existing result. Most write to `ru
 | P3 | `python scripts/run_fusion.py` | 11 FusionNet arms on DINOv2 (image, clinical, concat, gated, attention, controls, extension arms) |
 | P3b | `python scripts/run_backbones.py` | ResNet-50 and EfficientNet-B0 under the identical protocol, using the committed CNN features (`scripts/extract_cnn_features.py` produced them; it refuses to run while they exist) |
 | P4 | `python scripts/run_robustness.py` | Metadata degradation (missing / unknown / unseen; 19 conditions) |
-| P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). | The pre-registered held-out test. P10 later used the test set a second and final time. |
+| P5 | **Do not run.** `scripts/run_test.py` was executed once (`runs/p5_test/attempt_1`). The code cannot stop a run from a checkout of the `p5-approved` tag; there it would create a new `attempt_1` and read the spent test set. | The pre-registered held-out test. P10 later used the test set a second and final time. |
 | P6 | `python scripts/run_xai.py`, then `python scripts/p6_posthoc.py` | Explainability (about 55 min on a 4-core laptop CPU; needs the raw images) |
 | P7 | `python scripts/run_age0_sensitivity.py` | Sensitivity of the H1 decisions to treating age 0 as missing (about 20 min; development data only) |
 | P8 | `python scripts/run_p8_supplementary.py` | Post-hoc descriptive analyses: unreported metrics, per-source results, melanoma sensitivity at fixed specificity, case studies, figures, data-card statistics (seconds; trains nothing) |
@@ -230,7 +241,7 @@ DINOv2 feature extraction (`scripts/extract_dinov2_features.py`) took about 1.5 
 `scripts/diagnose.py` runs a saved 15-member DINOv2 attention-fusion ensemble on **one** dermoscopic image with age, sex and site: by default the P9 prototype-arm ensemble (with masking augmentation), or, with `--ensemble artifacts/attention_ensemble`, the P5 ensemble of the proposed model. It writes a report (`report.md`, `report.json`, `figure.png`) to a new folder:
 
 ```powershell
-python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --age 65 --sex male --site face --out runs\my_case
+python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --age 65 --sex male --site face --out $env:TEMP\my_case
 ```
 
 **What it does:**
@@ -244,7 +255,7 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
   - notes and caveats.
 - **"Unknown" values.** Sex or site recorded as "unknown" is recoded as missing by default, because of the P4–P6 finding; `--keep-unknown` disables this.
   - The P9 ensemble was trained with masking augmentation, so a missing sex or site is an input it has seen. The P5 ensemble was not, and never saw one (clinical_feature_contract.md).
-  - On the natural development records the recoding was evaluated only for the P5 ensemble (below). On test (P10, 48 affected images) it changed neither ensemble's balanced accuracy or macro-F1 by more than 0.001.
+  - On the natural development records the recoding was evaluated only for the P5 ensemble (below). On test (P10, a post-hoc second use of the test split, not a clean held-out estimate; see "How to read it" under Results at a glance; 48 affected images) it changed neither ensemble's balanced accuracy or macro-F1 by more than 0.001.
   - P5 did not evaluate the recoding on test. With all metadata missing, the test ensemble kept the same balanced accuracy (0.685), but its macro-F1 fell from 0.678 to 0.648 and its accuracy from 0.793 to 0.764 (results.md, P8 §C).
   - On the 196 development records with sex or site recorded "unknown" (out-of-fold, P8 addendum), the recoding removed the "unknown ⇒ nv" lean, but it also lowered accuracy and bkl recall relative to the recorded metadata (in every seed), to slightly below the image-only model on average (accuracy by about 4 of 196 images, bkl by about 1 of 18), and it raised melanoma calls on non-melanomas. Neither setting is clearly better; `--keep-unknown` remains available.
 - **Development images.** If the image is a development image (recognised from its embedding), the report says so: 9 of the 15 members trained on it. It also checks that the held-out seed-0 member reproduces its stored out-of-fold prediction (the P3 predictions for the P5 ensemble; the P9 factorial predictions for the P9 ensemble).
@@ -284,12 +295,14 @@ python scripts/diagnose.py --image data\raw\HAM10000\images\ISIC_0026963.jpg --a
 - **One untuned recipe in P2–P8.** All P2–P8 heads use the same recipe, which was not tuned per arm. P9 selected among four recipes (learning rate × weight decay) in development CV only; the default P9 prototype ensemble uses learning rate 3e-4 and weight decay 1e-2. Bit-exact determinism was established empirically, by reproducing saved predictions, not by enforcing deterministic algorithms.
 - **Single dataset.** One dataset (HAM10000) and one held-out split from the same distribution: no external validation.
 - **Lesion-grouped splits, not patient-grouped.** HAM10000 has no patient IDs.
-- **Frozen backbones at 224×224 in P2–P8** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only. P9 tested 518-px DINOv2 features in development CV only (+0.035 to +0.051 balanced accuracy at equal coverage; exploratory, uncorrected). On test (P10, a post-hoc second use of the test split), the P9 pipeline's own part (518-px CLS + patch mean with recipe R4, together; not a resolution-only contrast) was +0.007 [−0.023, +0.037] balanced accuracy and +0.016 [−0.018, +0.048] macro-F1 (exploratory, uncorrected).
+- **Frozen backbones at 224×224 in P2–P8** (the synopsis planned 518×518). There is no fine-tuning, because the project is CPU only. P9 tested 518-px DINOv2 features in development CV only (+0.035 to +0.051 balanced accuracy at equal coverage; exploratory, uncorrected). On test (P10, a post-hoc second use of the test split, not a clean held-out estimate; see "How to read it" under Results at a glance), the P9 pipeline's own part (518-px CLS + patch mean with recipe R4, together; not a resolution-only contrast) was +0.007 [−0.023, +0.037] balanced accuracy and +0.016 [−0.018, +0.048] macro-F1 (exploratory, uncorrected).
 - **Synthetic degradation.** The metadata degradation is synthetic and missing completely at random (MCAR); the "unknown"-state test is a worst-case stress test.
 - **Development-to-test shift.** Individual members of every image-based model scored higher balanced accuracy on test than in development CV, by +1.9 to +4.7 points, most for the CNN baselines. The cause is not established. The shift narrows the member-level gaps to the baselines (attention − EfficientNet-B0: +0.090 in CV, +0.068 on test; results.md P5, item 6).
 - **Many uncorrected exploratory tests.** Only the pre-registered decisions are Holm-corrected. The secondary and post-hoc tests are not (42 in the P3b secondary family alone, plus the secondary and descriptive comparisons in P2, P3, P4, P5, P6, P7 and P8), so a single p < 0.05 among them is hypothesis-generating only.
-- **Calibration.** Class-weighted training leaves the single models poorly calibrated (development ECE 0.10–0.18 for the image-based arms). On every backbone the attention arm has the highest ECE of the three arms compared (0.143 / 0.176 / 0.156, against 0.104 / 0.132 / 0.138 for concatenation; results.md P3b). The P5 ensemble (`--ensemble artifacts/attention_ensemble`) averages the 15 attention members; on test, with metadata as recorded, its ECE is 0.048 (results.md P5, "ensemble calibration"), which is not comparable with the development values because averaging lowers confidence. On test the default P9 ensemble's ECE is 0.042 (from the P10 comparison that kept it as the default, on a test split used for the second time; not a clean held-out estimate), likewise not comparable with the development values. Neither ensemble's probabilities were recalibrated or validated as clinical risks, and they should not be read as such.
+- **Calibration.** Class-weighted training leaves the single models poorly calibrated (development ECE 0.10–0.18 for the image-based arms). On every backbone the attention arm has the highest ECE of the three arms compared (0.143 / 0.176 / 0.156, against 0.104 / 0.132 / 0.138 for concatenation; results.md P3b). The P5 ensemble (`--ensemble artifacts/attention_ensemble`) averages the 15 attention members; on test, with metadata as recorded, its ECE is 0.048 (results.md P5, "ensemble calibration"), which is not comparable with the development values because averaging lowers confidence. On test the default P9 ensemble's ECE is 0.042 (P10, a post-hoc second use of the test split, from the comparison that kept it as the default; not a clean held-out estimate; see "How to read it" under Results at a glance), likewise not comparable with the development values. Neither ensemble's probabilities were recalibrated or validated as clinical risks, and they should not be read as such.
 - **Explanations not clinically validated.** No dermatologist assessed them.
+- **Reference standard.** Not every label is histopathology-confirmed. In the development pool, 3,005 images (all nv) are labelled by follow-up, 59 (all bkl) by confocal microscopy and 717 by expert consensus (data_card.md).
+- **Skin type.** HAM10000 records no skin type, so performance across skin types is unknown.
 - **Age 0 kept as recorded.** An age of 0 (35 development images) is treated as observed. A sensitivity check that treats it as missing instead (P7, development data):
   - left all three H1 decisions unchanged, which is weak evidence because all three were already "inconclusive";
   - changed the arm-level metrics only within an approximate retraining-noise band;

@@ -5,7 +5,7 @@ Most development-pool figures were computed by `scripts/run_p8_supplementary.py`
 ## Source and licence
 
 - **Citation.** P. Tschandl, C. Rosendahl and H. Kittler, "The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions", *Scientific Data* 5, 180161 (2018).
-- **Licence.** The Harvard Dataverse record (doi:10.7910/DVN/DBW86T, version 4.0) gives the terms of use as **CC BY-NC 4.0**.
+- **Licence.** The Harvard Dataverse record (doi:10.7910/DVN/DBW86T, version 4.0) gives the terms of use as **CC BY-NC 4.0** ([licence text](https://creativecommons.org/licenses/by-nc/4.0/)). The files in this repository derived from it (`data/`, `artifacts/`, `runs/`) stay under the same terms; everything else in the repository (code and documentation) is MIT-licensed (README.md, "Data").
 
 ## Images and splits
 
