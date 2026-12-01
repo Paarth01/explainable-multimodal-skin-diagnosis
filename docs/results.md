@@ -2571,11 +2571,11 @@ The 3-seed averages are the same fold's three members, not the 15-member ensembl
 
 **Action**, fixed in the plan: caveat text only, in the README, the prototype report and the final report. No model change, threshold or remedy is chosen from these data.
 
-## P12 — Combined frozen backbones (DINOv2 + EfficientNet-B0): plan (DRAFT 2026-12-01, awaiting the owner's approval; nothing has been run)
+## P12 — Combined frozen backbones (DINOv2 + EfficientNet-B0): plan (approved by the owner on 2026-12-01; committed before any P12 code was written or run)
 
 **Status.**
 - Post-hoc, on development data only. No test-split file is read.
-- Written before any P12 code; it becomes binding when the owner approves it. Any change after that is recorded as a dated amendment before the run.
+- Written before any P12 code; the owner approved it on 2026-12-01 ("Approve P12 plan"), with the draft text unchanged. It is now binding; any change is recorded as a dated amendment before the run.
 - Revised once after an adversarial plan review (10 confirmed points), before submission.
 
 **Question.** Does combining the frozen EfficientNet-B0 features with the frozen DINOv2 features improve 7-class balanced accuracy and macro-F1 over DINOv2 alone? There are two ways to combine them:
