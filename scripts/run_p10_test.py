@@ -10,6 +10,7 @@ stand-ins for every test input.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -42,6 +43,7 @@ from run_p8_addendum import recode  # the prototype's default recoding, as evalu
 from run_test import Tee, array_hash, check_previous_locks, check_previous_results, new_attempt_dir  # P5, unchanged
 
 APPROVED_TAG = "p10-approved"  # after a gate failure, a reviewed fix is tagged p10-approved-fix<n> and this is updated
+FEATURE_TAG = "p10-approved"  # the extraction commit G4 requires; changed only if a reviewed fix re-extracts the features
 OUT_SUBDIR = "runs/p10_test"
 FEATURE_SUBDIR = "data/processed/HAM10000/image_features/p10_test"
 P9_ENSEMBLE = ROOT / "artifacts" / "attention_maskaug_ensemble_p9"
@@ -72,8 +74,8 @@ class Config:
     out_root: Path
     p5_attempt: Path  # the P5 attempt whose lock and results.json are reproduced
     expected: dict  # SHA-256 per key of REAL_EXPECTED
-    feature_commits: list | None  # None: [the approved commit] (real run)
-    feature_code_sha256: dict | None  # None: the current, tagged extractor files (real run)
+    feature_commits: list | None  # None: [the FEATURE_TAG commit] (real run)
+    feature_code_sha256: dict | None  # None: the extractor files as committed at FEATURE_TAG (real run)
     enforce_git: bool
 
 
@@ -104,20 +106,39 @@ def check_environment(enforce_venv: bool) -> dict:
 
 def guard_git() -> str:
     """The approved commit: the tag must be an ancestor of HEAD, every later commit may touch only the P10 test
-    features, and the working tree must be clean outside runs/p10_test."""
+    features, the working tree must be clean outside runs/p10_test, and no completed attempt may exist in any
+    commit (D3)."""
     try:
         tagged = git("rev-parse", f"{APPROVED_TAG}^{{commit}}")
     except subprocess.CalledProcessError:
         sys.exit(f"Refusing to run: tag {APPROVED_TAG!r} does not exist.")
     if subprocess.run(["git", "merge-base", "--is-ancestor", tagged, "HEAD"], cwd=ROOT).returncode != 0:
         sys.exit(f"Refusing to run: {APPROVED_TAG} is not an ancestor of HEAD.")
-    changed = [p for p in git("log", "--format=", "--name-only", f"{tagged}..HEAD").splitlines() if p.strip()]
-    outside = sorted({p for p in changed if not p.startswith(FEATURE_SUBDIR + "/")})
+    changed = git("log", "--no-renames", "--format=", "--name-only", f"{tagged}..HEAD").splitlines()
+    changed += git("diff", "--no-renames", "--name-only", tagged, "HEAD").splitlines()  # also catches merge commits
+    outside = sorted({p for p in changed if p.strip() and not p.startswith(FEATURE_SUBDIR + "/")})
     if outside:
-        sys.exit(f"Refusing to run: commits after {APPROVED_TAG} touch paths outside {FEATURE_SUBDIR}: {outside[:5]}")
+        sys.exit(f"Refusing to run: commits after {APPROVED_TAG} touch paths outside {FEATURE_SUBDIR}: {outside[:5]}. "
+                 "Attempt folders are committed only with the results or with a fix commit and its new tag (§7).")
     if git("status", "--porcelain", "--untracked-files=all", "--", ".", f":(exclude){OUT_SUBDIR}"):
         sys.exit(f"Refusing to run: the working tree is not clean outside {OUT_SUBDIR}.")
+    if git("log", "--all", "--format=%H", "--", f":(glob){OUT_SUBDIR}/*/COMPLETE"):
+        sys.exit("Refusing to run: a completed P10 attempt exists in the history; the test split is not used again (D3).")
     return tagged
+
+
+def blob_sha256(ref: str, path: str) -> str:
+    """SHA-256 of a file's bytes as committed at `ref` (raw bytes: .gitattributes is `* -text`)."""
+    return hashlib.sha256(subprocess.run(["git", "show", f"{ref}:{path}"], cwd=ROOT, capture_output=True,
+                                         check=True).stdout).hexdigest()
+
+
+def feature_provenance(cfg: Config) -> tuple[list, dict]:
+    """The extraction commit and extractor code hashes G4 requires."""
+    if cfg.feature_commits is not None and cfg.feature_code_sha256 is not None:
+        return cfg.feature_commits, cfg.feature_code_sha256
+    return ([git("rev-parse", f"{FEATURE_TAG}^{{commit}}")],
+            {f: blob_sha256(FEATURE_TAG, f) for f in EXTRACTOR_CODE_FILES})
 
 
 def refuse_if_complete(out_root: Path) -> None:
@@ -127,11 +148,16 @@ def refuse_if_complete(out_root: Path) -> None:
 
 
 def check_dry_run_isolation(cfg: Config) -> None:
-    """A dry run must not touch the repository's P5 record, its data or its P10 output folder."""
+    """A dry run must not touch the repository's P5 record, its data or its P10 output folder, and must not expect
+    any real test file (every file read is verified against cfg.expected)."""
     root = ROOT.resolve()
     inside = [str(p) for p in (cfg.data_dir, cfg.out_root, cfg.p5_attempt) if Path(p).resolve().is_relative_to(root)]
     if inside:
         sys.exit(f"Refusing to dry-run: these paths are inside the repository: {inside}")
+    real = [k for k in ("test.csv", "test_index", "test_embeddings", "p5_lock_manifest", "p5_results")
+            if cfg.expected.get(k) == REAL_EXPECTED[k]]
+    if real:
+        sys.exit(f"Refusing to dry-run: real test hashes are expected for {real}")
 
 
 def require(ok: bool, message: str) -> None:
@@ -165,8 +191,7 @@ def gate_g1(p9: Ensemble) -> list:
         equal = same and got.shape == stored["proba"][m].shape and np.array_equal(got, stored["proba"][m])
         diff = float(np.abs(got - stored["proba"][m]).max()) if same and got.shape == stored["proba"][m].shape else None
         gate.append({"fold": k, "seed": s, "same_ids": same, "max_abs_diff_float32": diff, "passed": bool(equal)})
-    require(all(g["passed"] for g in gate), f"G1 failed for {[(g['fold'], g['seed']) for g in gate if not g['passed']]}")
-    return gate
+    return gate  # the caller records it, then requires every member to pass
 
 
 def gate_g2(cfg: Config) -> tuple[dict, list, dict]:
@@ -206,21 +231,23 @@ def gate_g3(p5: Ensemble, x224: np.ndarray, meta: pd.DataFrame, locked: dict) ->
         equal = got[(k, s)].dtype == want.dtype and np.array_equal(got[(k, s)], want)
         diff = float(np.abs(got[(k, s)] - want).max()) if got[(k, s)].shape == want.shape else None
         gate.append({"fold": k, "seed": s, "max_abs_diff": diff, "passed": bool(equal)})
-    require(all(g["passed"] for g in gate), f"G3 failed for {[(g['fold'], g['seed']) for g in gate if not g['passed']]}")
-    return gate
+    return gate  # the caller records it, then requires every member to pass
 
 
-def gate_g4(cfg: Config, ids: list, x224: np.ndarray, approved_commit: str | None) -> tuple[np.ndarray, dict]:
-    """The P10 test features: files match their manifests, their provenance is the approved extraction, their image
-    list is the pinned test index's, and the s256c224 CLS reproduces the committed embeddings. Returns the 518-px
-    features aligned to `ids`."""
+def require_all(gate: list, name: str) -> None:
+    failed = [(g["fold"], g["seed"], g.get("max_abs_diff", g.get("max_abs_diff_float32"))) for g in gate if not g["passed"]]
+    require(not failed, f"{name} failed for (fold, seed, max |diff|): {failed}")
+
+
+def gate_g4(cfg: Config, ids: list, x224: np.ndarray, commits: list, code: dict) -> tuple[np.ndarray, dict]:
+    """The P10 test features: files match their manifests, they were extracted at `commits` with extractor code
+    `code`, their image list is the pinned test index's, and the s256c224 CLS reproduces the committed embeddings.
+    Returns the 518-px features aligned to `ids`."""
     fdir = Path(cfg.data_dir) / "image_features" / "p10_test"
     index_ids = (pd.read_csv(Path(cfg.data_dir) / "image_features" / "dinov2_test_index.csv",
                              usecols=["row_index", "image_id"], dtype={"image_id": str})
                  .sort_values("row_index")["image_id"].tolist())
     require(set(index_ids) == set(ids) and len(index_ids) == len(ids), "the test index and the test metadata differ")
-    commits = cfg.feature_commits if cfg.feature_commits is not None else [approved_commit]
-    code = cfg.feature_code_sha256 if cfg.feature_code_sha256 is not None else {f: sha256_file(ROOT / f) for f in EXTRACTOR_CODE_FILES}
     feats, record = {}, {}
     for unit in (GATE_UNIT, P9_UNIT):
         paths = output_paths(fdir, unit, "orig", "test")
@@ -279,22 +306,26 @@ def predict_and_lock(attempt: Path, ids: list, meta: pd.DataFrame, x518: np.ndar
 def reproduce_p5(p5_clean: dict, y: np.ndarray, groups: np.ndarray, weights: np.ndarray, p5_results: dict) -> dict:
     """R1: P5's published clean balanced accuracy and macro-F1 (estimates and CIs) from its locked arrays."""
     report = {"n_images": int(len(y)) == p5_results["n_images"], "n_lesions": int(len(set(groups))) == p5_results["n_lesions"]}
+    values = {}  # P5-only numbers, kept for diagnosis
     for name, arm in P5_RESULT_ARMS.items():
         s = arm_scores(p5_clean[name], y, weights)
         for metric in METRICS:
             want = p5_results["per_arm"][arm]["clean"][metric]
             got = {"estimate": float(s["point"][metric]), "ci95": np.percentile(s["boot"][metric], [2.5, 97.5]).tolist()}
             report[f"{name}/{metric}"] = got == want
-    report["passed"] = all(report.values())
+            values[f"{name}/{metric}"] = {"got": got, "want": want}
+    report["passed"] = all(report.values())  # booleans only
+    report["values"] = values
     return report
 
 
-def compare(scores: dict, a: str, b: str) -> dict:
+def compare(scores: dict, a: str, b: str, primary: bool = False) -> dict:
     rows = {}
     for metric in METRICS:
         r = paired(float(scores[a]["point"][metric]), float(scores[b]["point"][metric]),
                    scores[a]["boot"][metric], scores[b]["boot"][metric])
-        r.update(a=a, b=b, metric=metric, p_holm=r["p_value"])  # one primary comparison: Holm p = p
+        # one primary comparison: Holm p = p; secondary comparisons are uncorrected (None, as in P5)
+        r.update(a=a, b=b, metric=metric, p_holm=r["p_value"] if primary else None)
         rows[metric] = r
     return rows
 
@@ -309,11 +340,16 @@ def fold_differences(y: np.ndarray, members_a: dict, members_b: dict, ensemble_d
     return out
 
 
+def primary_metrics(s: dict) -> dict:
+    return {m: {"estimate": float(s["point"][m]), "ci95": np.percentile(s["boot"][m], [2.5, 97.5]).tolist()} for m in METRICS}
+
+
 def describe(proba: np.ndarray, s: dict, y: np.ndarray) -> dict:
+    """Secondary item 3 (closed list): BA and macro-F1 with CIs, accuracy, macro AUROC, ECE, Brier, the confusion
+    matrix and per-class recall with CIs."""
     full = evaluate(y, proba)
-    entry = {m: {"estimate": float(s["point"][m]), "ci95": np.percentile(s["boot"][m], [2.5, 97.5]).tolist()} for m in METRICS}
-    entry["ensemble_full_metrics"] = {k: full[k] for k in ("accuracy", "macro_auroc", "ece", "brier", "confusion_matrix",
-                                                           "per_class_auroc")}
+    entry = primary_metrics(s)
+    entry["ensemble_full_metrics"] = {k: full[k] for k in ("accuracy", "macro_auroc", "ece", "brier", "confusion_matrix")}
     entry["per_class_recall"] = {c: {"estimate": float(s["point"]["recall"][i]),
                                      "ci95": np.nanpercentile(s["boot"]["recall"][:, i], [2.5, 97.5]).tolist()}
                                  for i, c in enumerate(CLASSES)}
@@ -335,7 +371,7 @@ def score(y: np.ndarray, groups: np.ndarray, p9_files: dict, p5_locked: dict, p5
     clean = {"M_P9": p9["ensemble/clean"], "M_P5": p5_locked["M_P5"]["ensemble/clean"],
              "M_P5m": p5_locked["M_P5m"]["ensemble/clean"]}
     S = {name: arm_scores(p, y, weights) for name, p in clean.items()}
-    c1, c2, known = compare(S, "M_P9", "M_P5"), compare(S, "M_P9", "M_P5m"), compare(S, "M_P5m", "M_P5")
+    c1, c2, known = compare(S, "M_P9", "M_P5", primary=True), compare(S, "M_P9", "M_P5m"), compare(S, "M_P5m", "M_P5")
     decision = decide(c1)
     members = {"M_P9": {key: p9[f"member/clean/f{key[0]}_s{key[1]}"] for key in MEMBER_KEYS},
                **{n: {key: p5_locked[n][f"member/clean/f{key[0]}_s{key[1]}"] for key in MEMBER_KEYS} for n in P5_LOCK_FILES}}
@@ -354,7 +390,7 @@ def score(y: np.ndarray, groups: np.ndarray, p9_files: dict, p5_locked: dict, p5
         "secondary": {
             "C2": {**c2, "member_level": fold_differences(y, members["M_P9"], members["M_P5m"], md(c2))},
             "recoded": {"n_images_with_unknown_sex_or_site": n_unknown,
-                        "M_P9": describe(rec["M_P9"], S_rec["M_P9"], y), "M_P5": describe(rec["M_P5"], S_rec["M_P5"], y),
+                        "M_P9": primary_metrics(S_rec["M_P9"]), "M_P5": primary_metrics(S_rec["M_P5"]),
                         "M_P9_minus_M_P5": compare(S_rec, "M_P9", "M_P5")},
             "per_model_clean": {name: describe(clean[name], S[name], y) for name in clean},
             "member_level": {name: member_level(y, members[name]) for name in ("M_P9", "M_P5")},
@@ -400,10 +436,12 @@ def _run(cfg: Config, attempt: Path, approved: str | None, env: dict) -> Path:
         indent=2), encoding="utf-8")
     gates = {}
     write_gates = lambda: (attempt / "gates.json").write_text(json.dumps(gates, indent=2), encoding="utf-8")
+    commits, code = feature_provenance(cfg)
     p9 = load_ensemble(P9_ENSEMBLE, cfg.expected["p9_manifest"], DIM)
     p5 = load_ensemble(P5_ENSEMBLE, cfg.expected["p5_manifest"], DIM // 2)
     gates["G1"] = gate_g1(p9)
     write_gates()
+    require_all(gates["G1"], "G1")
     log("G1 passed: all 15 P9 members reproduce their stored development predictions")
     p5_locked, p5_ids, gates["G2"] = gate_g2(cfg)
     write_gates()
@@ -413,8 +451,9 @@ def _run(cfg: Config, attempt: Path, approved: str | None, env: dict) -> Path:
     require(ids == p5_ids, "the test image order differs from P5's test_image_ids.csv")
     gates["G3"] = gate_g3(p5, x224, meta, p5_locked["M_P5"])
     write_gates()
+    require_all(gates["G3"], "G3")
     log("G3 passed: the saved P5 ensemble reproduces P5's locked test predictions")
-    x518, gates["G4"] = gate_g4(cfg, ids, x224, approved)
+    x518, gates["G4"] = gate_g4(cfg, ids, x224, commits, code)
     write_gates()
     log(f"G4 passed: P10 features verified (CLS gate recomputed: {gates['G4']['cls_gate_recomputed_max_abs_diff']:.2e})")
     files = predict_and_lock(attempt, ids, meta, x518, x224, p9, p5)

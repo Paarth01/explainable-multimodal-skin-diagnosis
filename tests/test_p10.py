@@ -146,6 +146,51 @@ class TestScoring(unittest.TestCase):
             p10.score(y, groups, files, p5_locked, p5_results, n_unknown=0)
 
 
+class TestG4(unittest.TestCase):
+    """G4 on synthetic P10 features written by extract_view: passes for the extraction's own commit and code, and
+    fails for any other (e.g. a fix tag's commit), so the provenance must come from FEATURE_TAG, not APPROVED_TAG."""
+
+    def test_provenance_and_cls_gate(self):
+        with tempfile.TemporaryDirectory() as t:
+            tmp = Path(t)
+            (tmp / "img").mkdir()
+            ids = [f"T{i}" for i in range(4)]
+            for i, name in enumerate(ids):
+                Image.fromarray(np.full((6, 8, 3), 30 * i + 5, np.uint8)).save(tmp / "img" / f"{name}.png")
+            rows = pd.DataFrame({"image_id": ids, "image_file": [f"{n}.png" for n in ids], "partition": "test"})
+            feat_dir = tmp / "data" / "image_features"
+            feat_dir.mkdir(parents=True)
+            pd.DataFrame({"row_index": range(4), "image_id": ids, "dx": "nv"}).to_csv(feat_dir / "dinov2_test_index.csv", index=False)
+            cls = stub([Image.open(tmp / "img" / f"{n}.png").convert("RGB") for n in ids])[:, :DIM // 2]
+            settings = {"code_sha256": {"x.py": "abc"}}
+            for unit in (p10.GATE_UNIT, p10.P9_UNIT):
+                extract_view(unit, "orig", rows, tmp / "img", feat_dir / "p10_test", tmp / "prog", stub, settings,
+                             gate_reference={"test": (cls, ids)} if unit == p10.GATE_UNIT else None,
+                             git_commit="EXTRACTED", partitions=("test",))
+            cfg = p10.Config("dry-run", tmp / "data", tmp / "out", tmp / "p5", {}, None, None, False)
+            order = ids[::-1]  # the metadata order differs from the index order: rows are aligned by image_id
+            x518, record = p10.gate_g4(cfg, order, cls[::-1], ["EXTRACTED"], {"x.py": "abc"})
+            self.assertEqual(x518.shape, (4, DIM))
+            self.assertEqual(record["cls_gate_recomputed_max_abs_diff"], 0.0)
+            with self.assertRaises(p10.GateFailure):  # a fix tag's commit is not the extraction commit
+                p10.gate_g4(cfg, order, cls[::-1], ["FIX_COMMIT"], {"x.py": "abc"})
+            with self.assertRaises(p10.GateFailure):  # different extractor code
+                p10.gate_g4(cfg, order, cls[::-1], ["EXTRACTED"], {"x.py": "def"})
+            with self.assertRaises(p10.GateFailure):  # a CLS that does not reproduce the committed embeddings
+                p10.gate_g4(cfg, order, cls[::-1] + 1.0, ["EXTRACTED"], {"x.py": "abc"})
+
+    def test_blob_hash_is_the_committed_bytes(self):
+        # raw bytes from `git show`, not the text-mode helper (CRLF files would hash differently)
+        self.assertEqual(p10.blob_sha256("HEAD", "scripts/run_test.py"), sha(ROOT / "scripts" / "run_test.py"))
+
+    def test_environment_pin_matches_p5_and_both_artifacts(self):
+        import json
+        for f in (ROOT / "artifacts" / "attention_ensemble" / "manifest.json",
+                  ROOT / "artifacts" / "attention_maskaug_ensemble_p9" / "manifest.json"):
+            env = json.loads(f.read_text(encoding="utf-8"))["environment"]
+            self.assertEqual({k: env[k] for k in p10.EXPECTED_ENV}, p10.EXPECTED_ENV)
+
+
 class TestGuards(unittest.TestCase):
     def test_no_third_use(self):
         with tempfile.TemporaryDirectory() as t:
@@ -164,6 +209,19 @@ class TestGuards(unittest.TestCase):
         ok = p10.Config("dry-run", Path(tempfile.gettempdir()) / "d", Path(tempfile.gettempdir()) / "x",
                         Path(tempfile.gettempdir()) / "y", {}, None, None, False)
         p10.check_dry_run_isolation(ok)
+        real = p10.Config("dry-run", Path(tempfile.gettempdir()) / "d", Path(tempfile.gettempdir()) / "x",
+                          Path(tempfile.gettempdir()) / "y", {"test.csv": p10.REAL_EXPECTED["test.csv"]}, None, None, False)
+        with self.assertRaises(SystemExit):  # a dry run may not expect a real test file
+            p10.check_dry_run_isolation(real)
+
+    def test_secondary_p_values_are_uncorrected(self):
+        y, groups, files, p5_locked, p5_results = synthetic(seed=1)
+        r = p10.score(y, groups, files, p5_locked, p5_results, n_unknown=0)
+        for m in p10.METRICS:
+            self.assertIsNone(r["secondary"]["C2"][m]["p_holm"])
+            self.assertIsNone(r["secondary"]["recoded"]["M_P9_minus_M_P5"][m]["p_holm"])
+        self.assertEqual(sorted(r["secondary"]["recoded"]["M_P9"]), sorted(p10.METRICS))  # closed list: BA, F1 only
+        self.assertIn("values", r["R1"])
 
 
 if __name__ == "__main__":

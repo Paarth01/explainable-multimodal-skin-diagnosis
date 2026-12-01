@@ -26,7 +26,7 @@
   - Only C2 contains information not previously seen on this test split.
 - **Status of the results.** P10 is a **post-hoc second use** of the test split, not a clean held-out estimate.
   - **P5 remains the project's pre-registered held-out result.** P10 is reported separately, under its own heading.
-  - **No third use** (D3): after P10 the test split is not used again, for any model or analysis. The runner enforces this (§7).
+  - **No third use** (D3): after P10 the test split is not used again, for any model or analysis. The runner refuses any run once a completed attempt exists in the history (§7). Code cannot stop a deliberate rerun from an older checkout, `scripts/run_test.py` at `p5-approved`, or `TestRealData`; D3 rests on the owner's commitment.
 
 ## 1. Models (closed list)
 
@@ -121,7 +121,7 @@ Anything else is post hoc and labelled as such.
 - **G4, inputs.** The runner:
   - checks that every P10 feature file matches its manifest;
   - recomputes the CLS gate itself (max |`s256c224[:, :768]` − `dinov2_test_embeddings.npy`| ≤ 1e-4, label-free);
-  - checks that each manifest's `ids_sha256` equals the hash of the index's image list, its git commit is the `p10-approved` commit, and its code SHA-256s equal the tagged extractor files;
+  - checks that each manifest's `ids_sha256` equals the hash of the index's image list, its git commit is the `p10-approved` commit, and its code SHA-256s equal the extractor files as committed at that tag (the runner's `FEATURE_TAG`, which changes only if a reviewed fix requires re-extraction);
   - checks that the set of image IDs equals P5's `test_image_ids.csv`.
 
   Rows are aligned to P5's image order by image_id.
@@ -177,7 +177,7 @@ Anything else is post hoc and labelled as such.
 - `p10-approved`, or the newest `p10-approved-fix<n>` tag, is an ancestor of HEAD (`git merge-base --is-ancestor`);
 - every path in `git log --format= --name-only <tag>..HEAD` lies under `data/processed/HAM10000/image_features/p10_test/`;
 - `git status --porcelain --untracked-files=all` is empty, except `runs/p10_test/`;
-- no `runs/p10_test/attempt_*/COMPLETE` exists (no third use);
+- no `runs/p10_test/attempt_*/COMPLETE` exists, in the working tree or in any commit (no third use);
 - the environment check above passes.
 
 **Attempts and the crash rule.**
@@ -193,6 +193,7 @@ Anything else is post hoc and labelled as such.
   - tagged `p10-approved-fix<n>`, with the runner's tag constant updated in that commit (`p10-approved` is never moved).
 
   Every later attempt must still reproduce every earlier lock exactly.
+- **Committing attempt folders.** A failed attempt's folder is committed together with the fix commit, before that commit is tagged, so the new tag's range stays empty. After a crash that needs no code change, the retry runs before the crashed attempt's folder is committed; all attempt folders are then committed with the results.
 - **Disclosure.** All attempts and fix diffs are disclosed with the results. If no fix is made, the report states that P10 produced no verdict.
 
 ## 8. What will be claimed
