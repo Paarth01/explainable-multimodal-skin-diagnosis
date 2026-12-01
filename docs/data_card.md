@@ -21,7 +21,7 @@ Most development-pool figures were computed by `scripts/run_p8_supplementary.py`
   It must never be regenerated: with today's scikit-learn the same script produces a different split (provenance.md).
 - **Not patient-grouped.** HAM10000 has no patient IDs.
 - **Development pool.** Train + validation: 8,005 images and 5,976 lesions, in 5 lesion-grouped CV folds.
-- **The models' view of each image.** The models see a 224 × 224 centre crop of a 256-pixel resize, which keeps about 57% of the image area.
+- **The models' view of each image.** The P2–P8 models (and the P5 prototype ensemble) see a 224 × 224 centre crop of a 256-pixel resize, which keeps about 57% of the image area. P9 also used a 224 × 224 crop of a 224-pixel resize and a 518 × 518 crop of a 518-pixel resize (about 75%); the default P9 prototype ensemble uses the 518-px view.
 
 ## Classes
 

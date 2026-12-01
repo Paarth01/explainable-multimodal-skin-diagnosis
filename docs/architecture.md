@@ -51,6 +51,7 @@ All splits, folds and features are committed; their key hashes are in [provenanc
 - All three see identical 224 × 224 pixels, normalised with the ImageNet mean and std.
 - The backbones are frozen and their features cached, so a GPU is not needed.
 - **224, not 518 (as the synopsis planned).** This was decided because the project is CPU only. The centre crop keeps about 57% of each 600 × 450 image.
+- **P9 multi-view features** (`src/feature_extraction/dinov2_multiview.py`, development images only). From one forward pass of the same frozen DINOv2: CLS and the mean of the patch tokens (1,536 values). Three crops: 224 px as above, 224 px at 75% coverage, and 518 px at 75% coverage. Flip views (the PIL image flipped before the processor) at 224 px. Loaded as feature sets F0–F5 by `src/data/p9_features.py` (hash-checked). The main P2–P8 results use F0, the committed CLS.
 
 ### 3.2 Clinical features (26-d; [clinical_feature_contract.md](clinical_feature_contract.md))
 
@@ -106,7 +107,7 @@ Parameter counts are 12,167–176,903 for DINOv2; see results.md.
 
 One procedure trains every neural model:
 - **Loss:** class-weighted cross-entropy, with weights n / (7 · count_c) from the training folds.
-- **Optimiser:** AdamW (lr 1e-3, weight decay 1e-4), batch size 128, at most 100 epochs.
+- **Optimiser:** AdamW (lr 1e-3, weight decay 1e-4 in P2–P8), batch size 128, at most 100 epochs. P9 also used lr 3e-4 and weight decay 1e-2 (recipes R1–R4, `src/training/p9.py`); the P9 prototype ensemble uses R4 (lr 3e-4, weight decay 1e-2).
 - **Early stopping:** patience 12, on the inner fold's macro-F1. The best state is kept, with no refit.
 - **Seeding:** seeded before the model is built, with a seeded data loader. With the same torch thread count (4), runs reproduce bit for bit.
 
@@ -184,17 +185,22 @@ All P6 explanations are on development data and out-of-fold, for the proposed at
 
 The ensemble is written to an `.unverified` folder and renamed only after a reload reproduces every member exactly. The ensemble probability is the mean of the 15 members, as in P5.
 
-**The prototype.** `scripts/diagnose.py` handles one image plus age, sex and site:
-- **Inputs.** The image goes through DINOv2 at the pinned revision, using the full image plus 64 occluded copies. "Unknown" sex or site is recoded as missing by default.
+**The P9 ensemble.** `scripts/save_p9_ensemble.py` saves the pre-registered P9 choice for attention_maskaug, F5_R4 (518 px, CLS + patch mean, masking augmentation), to `artifacts/attention_maskaug_ensemble_p9/`.
+- **Gate.** Each member must reproduce its stored factorial predictions exactly (float32).
+- **Manifest.** It adds the image pipeline, the caveats (no held-out estimate) and the development-CV estimate.
+
+**The prototype.** `scripts/diagnose.py` handles one image plus age, sex and site. Its default ensemble is the P9 one; `--ensemble artifacts/attention_ensemble` selects the P5 ensemble:
+- **Inputs.** The image goes through DINOv2 at the pinned revision, at the size and representation given by the ensemble's manifest (the built-in 224-px CLS pipeline for the P5 ensemble), using the full image plus 64 occluded copies. "Unknown" sex or site is recoded as missing by default.
+- **Geometry.** The EigenCAM grid follows the token count (16 × 16 at 224 px, 37 × 37 at 518 px), and the occlusion blocks follow the input size (`src/explain/xai.block_edges`).
 - **Explanations** (`src/explain/diagnose.py`, computed for the ensemble):
   - exact grouped Shapley values: the mean of each member's values against its own background;
   - occlusion for the predicted class;
   - EigenCAM.
 - **Report.** `report.md`, `report.json` and `figure.png`, with caveats.
 - **Checks.**
-  - Development images are recognised by matching the CLS embedding to the cache.
-  - For these, the held-out member is checked against its saved P3 prediction using the recorded metadata, with the P6 tolerances.
-- **The default recoding**, evaluated out-of-fold on the natural development records (results.md, P8 addendum), removes the "unknown ⇒ nv" lean but lowers accuracy and bkl recall relative to the recorded metadata (on average also slightly below image-only).
+  - Development images are recognised by matching the 224-px CLS embedding to the cache (one extra 224-px pass for a 518-px ensemble).
+  - For these, the held-out member is checked against its stored out-of-fold prediction (P3 for the P5 ensemble, the P9 factorial for the P9 ensemble), using the recorded metadata and the P6 tolerances.
+- **The default recoding** was evaluated out-of-fold on the natural development records for the P5 ensemble only (results.md, P8 addendum): it removes the "unknown ⇒ nv" lean but lowers accuracy and bkl recall relative to the recorded metadata (on average also slightly below image-only). It was not evaluated for the default P9 ensemble.
 
 ## 10. Reproducibility and integrity safeguards
 
@@ -232,7 +238,9 @@ The ensemble is written to an `.unverified` folder and renamed only after a relo
 | `src/preprocessing/clinical_preprocessor.py` | Train-fitted 26-d clinical encoder with reliability flags |
 | `src/preprocessing/image_preprocessor.py` | Image path resolution, decode check, per-image SHA-256 verification, split-file validation, image manifests |
 | `src/baselines/image_baseline.py` | Class list and label encoding, `seed_everything`, label-based metrics, the v1 MLP (P2 image_mlp and `--check-v1`) |
-| `src/feature_extraction/` | DINOv2 and CNN feature extraction with manifests |
+| `src/feature_extraction/` | DINOv2 and CNN feature extraction with manifests; `dinov2_multiview.py`: P9 multi-view features (development images only) |
+| `src/data/p9_features.py` | P9 feature sets F0–F5, hash-checked against their manifests and joined by image_id |
+| `src/training/p9.py` | P9 arms, recipes, candidates and tie order, Stage C/D selection, τ operating points |
 | `src/models/fusion.py` | FusionNet, the missing-value encoding used by masking, attention contribution norms |
 | `src/training/trainer.py` | The shared training procedure and `predict_proba` (float64 softmax) |
 | `src/training/cv.py` | Fold preparation, CV runner, environment record, fold-level comparisons |

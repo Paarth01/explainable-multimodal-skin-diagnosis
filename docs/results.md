@@ -6,8 +6,9 @@ Every number here comes from a saved run under `runs/`.
   - The held-out test split was used **exactly once**, in P5 (tag `p5-approved`, `runs/p5_test/attempt_1/`), and must never be used again.
   - P6 explains development data only.
   - P8 analyses development data and the stored P5 results. It reads no test labels and re-evaluates nothing on test.
+  - P9 (the improvement study) is development cross-validation only. Its new features were extracted for the 8,005 development images only.
 - **Provenance.** Each cross-validation and P6 `results.json` records the git commit, the environment and the SHA-256 of the fold file. P5 records its environment in `environment.json`, P7 in `sensitivity.json`, and P8 in its `results.json`.
-- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P8 conclusions.
+- **Status sections.** The "Status after …" blocks are snapshots taken at the end of each phase. For the current state, see the summary below, the P5 final status table and the P6–P9 conclusions.
 - **Phase-time wording.** Run descriptions such as "no test-set numbers exist yet" or "the test split is untouched" (P2–P4) describe the state when that phase ran. The test set was used later, once, in P5.
 
 ## Summary: synopsis objectives and expected outcomes
@@ -24,13 +25,14 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | H1 (pre-registered): attention fusion vs image-only and concatenation | Not supported: inconclusive in all 3 comparisons, in CV and on test | Test balanced accuracy 0.685 (attention), 0.685 (image-only), 0.701 (concatenation) | P3; P5 family A |
 | Objective 6 (pre-registered): vs ResNet-50 and EfficientNet-B0 | Partly supported | CV: improvement over both. Test: improvement over ResNet-50 (+0.072), inconclusive against EfficientNet-B0 (+0.049). The gain comes mainly from the backbone. | P3b; P5 family B |
 | H2 (extension, pre-registered): reliability conditioning beyond masking augmentation | Not confirmed: inconclusive in all 3 metadata states | — | P4; P5 family C |
-| Expected Outcome 1: operational prototype | Delivered as a research prototype (`scripts/diagnose.py`); not a medical device | Demos in `runs/prototype_demo/` | README.md "Single-case prototype" |
+| Expected Outcome 1: operational prototype | Delivered as a research prototype (`scripts/diagnose.py`); not a medical device. Default ensemble since P9: the 518-px P9 ensemble (development-CV estimate only, no held-out result); the P5 ensemble remains available | Demos in `runs/prototype_demo/` (P5 ensemble) and `runs/prototype_demo_p9/` (P9 ensemble) | README.md "Single-case prototype"; P9 Stage D |
 | Expected Outcome 2: image-only / metadata-only / fused ablation | Done, with the backbone and recipe fixed | Test balanced accuracy: metadata-only 0.338, image-only 0.685. Every image-based model is far above metadata-only; fusion adds no shown gain over image-only. | P3; P5; P8 §B |
 | Expected Outcome 3: metrics and significance tests against the CNN baselines | Done: corrected resampled t-test (CV) and lesion-grouped paired bootstrap (test) | Per-class precision / recall / F1 against the baselines in P8 §A and §C | P3b; P5; P8 |
 | Expected Outcome 4: case studies | Done | 7 case figures combining image explanations with grouped Shapley values | P8 §G |
 | Expected Outcome 5: a definitive yes/no on fusion | The answer is "not shown"; equivalence within ±0.02 was not established either | — | P5 "Final status" |
 | Age 0 treated as missing (pre-registered sensitivity analysis) | All 3 H1 decisions unchanged (weak evidence: all were already inconclusive) | — | P7 |
-| The prototype's default recoding of "unknown" (post-hoc) | Removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural records | Out-of-fold, development only | P8 addendum |
+| P9 improvement study (post-hoc, development CV) | Both pre-registered decisions inconclusive; estimated changes of +0.034 to +0.046 (balanced accuracy and macro-F1, attention and concat), mainly from 518-px input (exploratory) | Proposed model: balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648; not held-out tested | P9 |
+| The prototype's default recoding of "unknown" (post-hoc) | For the P5 ensemble: removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural records; not evaluated for the default P9 ensemble | Out-of-fold, development only | P8 addendum |
 
 ## Figures and tables index
 
@@ -38,7 +40,8 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 - `runs/report_figures/forest_preregistered.png`: the 16 pre-registered decisions of P3, P3b, P4 (development CV) and P5 (test), with 95% CIs and the ±0.02 band; values in `forest_preregistered.json`. Each point is the first model minus the second (positive favours the first), and "attention" is the DINOv2 attention-fusion model in every row. The 3 P7 re-decisions (all unchanged) are not plotted.
 - `runs/p8_supplementary/figures/`: 20 report figures (P8 §H): confusion matrices, learning curves, Shapley shares by class, P4 degradation curves and the 7 case studies.
 - `runs/p6_xai/figures/`: 7 explanation overlays (P6 §3).
-- `runs/prototype_demo/*/figure.png`: the 3 prototype demo reports.
+- `runs/prototype_demo/*/figure.png`: the 3 prototype demo reports (P5 ensemble, 224 px).
+- `runs/prototype_demo_p9/*/figure.png`: the same 3 reports with the P9 prototype ensemble (518 px).
 
 **Main tables, by section:**
 
@@ -53,6 +56,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | Age 0 as missing | P7 |
 | Accuracy, precision, per-class P/R/F1 (including against the baselines), metadata-only, stored test metrics, per-source results, melanoma sensitivity at fixed specificity, natural records, case studies | P8 §A–G |
 | The prototype's recoding on natural records; melanomas imaged in two sources | P8 addendum |
+| Improvement study: feature sets, recipes, nested selection, operating points, the P9 prototype | P9 |
 
 ## Protocol (applies to every experiment)
 
@@ -1678,14 +1682,14 @@ Summarised in [data_card.md](data_card.md) and [clinical_feature_contract.md](cl
 | Integrated Gradients | Not run. Occlusion was used as the class-specific method (P6). |
 | SHAP DeepExplainer | Replaced by exact grouped Shapley values (P6). All 16 coalitions are enumerated, so there is no coalition-sampling error, but the values still depend on the 50-row background sample (P6 §1). |
 | Gate fixed at 1 / reliability-mask variants beyond P3 | Covered by the maskaug and relmask arms; no separate fixed-gate arm. |
-| Per-run checkpoints and `configs/` folder | Configurations are stored inside each `results.json`. Models were rebuilt by bit-exact retraining; only the proposed ensemble is saved (`artifacts/attention_ensemble/`, 2026-11-29). |
+| Per-run checkpoints and `configs/` folder | Configurations are stored inside each `results.json`. Models were rebuilt by bit-exact retraining; the proposed ensemble is saved (`artifacts/attention_ensemble/`, 2026-11-29), and since P9 also the prototype-arm ensemble (`artifacts/attention_maskaug_ensemble_p9/`, 2026-12-01). |
 | `torch.use_deterministic_algorithms` | Not used. Determinism was shown empirically: every rebuild reproduced the saved predictions bit for bit. |
 | `docs/experiment_protocol.md` | Not written as a separate file. The pre-registrations are inline in this document, and the P5 protocol is in `p5_test_protocol.md`. |
-| Fine-tuning, 518 px input | Not run (CPU only); see synopsis_errata.md C1 and C6. |
+| Fine-tuning, 518 px input | Fine-tuning not run (CPU only); see synopsis_errata.md C1 and C6. 518-px frozen DINOv2 features were run in P9, in development CV only. |
 | Matched-capacity fusion arms | Partly. attention_noclin is a same-capacity, no-metadata control for attention (P3); there is none for concat or gated. Listed as a limitation in README.md. |
 | Visual inspection of near-duplicate pairs | Not done; it is a team action. |
 | Per-feature degradation at 25 / 50 / 75% (E7) | Partly. P4 degraded age, sex and site jointly at 25 / 50 / 75 / 100% (12 conditions), and one field at a time only at 100% (7 conditions; 19 in all). |
-| The prototype's default recoding of "unknown" as missing (not in the audit plan; open item) | Not evaluated on test. Evaluated out-of-fold on the naturally incomplete development records in the P8 addendum (added 2026-11-30). |
+| The prototype's default recoding of "unknown" as missing (not in the audit plan; open item) | Not evaluated on test. Evaluated out-of-fold on the naturally incomplete development records in the P8 addendum (added 2026-11-30), for the P5 ensemble only; not evaluated for the P9 ensemble. |
 
 ## P8 addendum: plan (written 2026-11-30, before the run; post-hoc and descriptive)
 
@@ -1980,3 +1984,183 @@ No P9 model has been trained and no P9 result has been seen.
 **Disclosures.**
 - **Extraction unit 1.** The gate held at exactly 0.0 on all 8,005 images. The speed was 0.38 s/image against 0.28 s in the probe, about 34% more time per image. That changes the schedule, not the design.
 - **Full test suite.** It was run once in the main checkout during P9 development (99 tests, at `bcf64f4`). It includes `TestRealData`, which reads `test.csv` and the test-partition features for shape checks only; no model output or metric is computed.
+
+## P9 — Improvement study: results (`runs/p9_improvement/`; code `40f5979`; raw record `bc37e07`)
+
+All P9 numbers are **development cross-validation** (5 lesion-grouped folds × 3 seeds). The test set was not used; P5 remains the project's held-out result.
+
+### Run record
+
+- **Extraction** (`bcf64f4`; features committed in `d43e980`). DINOv2 features of the 8,005 development images:
+  - s224c224 orig: 1.0 h;
+  - s256c224 hflip: 0.8 h;
+  - s256c224 hvflip: 1.0 h;
+  - s256c224 orig: 0.8 h;
+  - s256c224 vflip: 0.9 h;
+  - s518c518 orig: 6.1 h;
+  - the reproduction gate held at exactly 0.0 on all 8,005 images (unit s256c224, original view).
+  - Sustained speed was slower than the timing probe (224 px: 0.35–0.52 s/image against 0.28; 518 px: 2.75 s/image overall, 2.86 on train and 2.35 on validation, against 1.86).
+  - For 518 px this is about 32% below the probe speed (48% more time per image), past the plan's re-plan threshold ("more than 30% below the probe"). The s224c224 view (0.44 s/image) and the s256c224 hvflip view (0.47) were also past it.
+  - The extraction continued unchanged, which changed the schedule only.
+- **A0 gate passed.** Rebuilt through the P9 code, all four P3 arms reproduce `runs/p3_fusion` exactly, for every seed and fold (largest difference 0.0).
+- **Factorial.** 96 experiments (6 feature sets × 4 recipes × 4 arms, 15 runs each; 1,440 runs), all at commit `40f5979`. The 4 F0_R1 experiments are the A0 rebuilds, so the factorial stage ran 92.
+  - The run was interrupted once, at about 05:01, when the process ended with the session (no error was logged).
+  - 51 of those 92 experiments were complete and intact. The interrupted experiment had written nothing.
+  - The stage resumed at 05:06 and re-ran that experiment from the start (training is deterministic).
+- **Departures from the plan:**
+  - the runner review took place before the features were committed (amendment 1);
+  - the extraction speed passed the plan's re-plan threshold, and no re-plan was made (above);
+  - the interruption above.
+  - Nothing in the design, the grids or the selection rule changed.
+
+### Primary comparisons (pre-registered; Holm across the 2 within each metric; intersection–union rule, SESOI 0.02)
+
+| Comparison | Balanced accuracy | Holm p | Macro-F1 | Holm p | Decision |
+|---|---|---|---|---|---|
+| P9 attention − P3 attention | +0.044 [+0.002, +0.085] | 0.089 | +0.046 [+0.028, +0.064] | 0.004 | **inconclusive** |
+| P9 concat − P3 concat | +0.034 [-0.032, +0.099] | 0.230 | +0.044 [-0.011, +0.099] | 0.090 | **inconclusive** |
+
+### Stage C choices (per arm and outer fold; selected on inner folds only)
+
+| Arm | Fold 0 | Fold 1 | Fold 2 | Fold 3 | Fold 4 |
+|---|---|---|---|---|---|
+| image-only | F5_R3 | F5_R2 | F5_R2 | F5_R3 | F2_R4 |
+| concat | F5_R3 | F5_R4 | F5_R4 | F5_R3 | F2_R4 |
+| attention (proposed) | F5_R4 | F5_R3 | F5_R3 | F5_R3 | F2_R1 |
+| attention_maskaug (prototype arm) | F5_R2 | F5_R3 | F5_R3 | F5_R4 | F2_R4 |
+
+F5 = 518 px, CLS + patch mean; F2 = 224 px, CLS + patch mean, mean of 4 flip views. Recipes: R1 = P3 (lr 1e-3, wd 1e-4), R2 = wd 1e-2, R3 = lr 3e-4, R4 = both.
+
+### P3 against the P9 procedure (development CV, mean over 15 runs; descriptive)
+
+| Metric | image-only | concat | attention (proposed) | attention_maskaug (prototype arm) |
+|---|---|---|---|---|
+| Balanced accuracy | 0.624 → 0.664 | 0.645 → 0.679 | 0.631 → 0.674 | 0.630 → 0.660 |
+| Macro-F1 | 0.590 → 0.635 | 0.614 → 0.658 | 0.602 → 0.648 | 0.592 → 0.639 |
+| Accuracy | 0.754 → 0.787 | 0.772 → 0.799 | 0.764 → 0.787 | 0.755 → 0.789 |
+| Macro AUROC | 0.936 → 0.950 | 0.944 → 0.956 | 0.932 → 0.947 | 0.932 → 0.947 |
+| ECE | 0.128 → 0.101 | 0.104 → 0.091 | 0.143 → 0.119 | 0.136 → 0.123 |
+| Melanoma recall | 0.576 → 0.580 | 0.584 → 0.588 | 0.575 → 0.601 | 0.590 → 0.581 |
+| Melanoma sensitivity at 0.80 specificity | 0.739 → 0.775 | 0.759 → 0.785 | 0.735 → 0.770 | 0.736 → 0.775 |
+| vidir_molemax melanoma recall (19 images × 3 seeds) | 0.105 → 0.158 | 0.123 → 0.123 | 0.123 → 0.228 | 0.105 → 0.140 |
+| 3-seed ensemble per outer fold: balanced accuracy | 0.635 → 0.674 | 0.654 → 0.687 | 0.646 → 0.676 | 0.640 → 0.669 |
+
+### What changed the numbers (secondary; exploratory, uncorrected; recipe R1)
+
+Balanced-accuracy difference [95% CI] for each one-factor contrast:
+
+| Contrast | What it isolates | image-only | concat | attention (proposed) | attention_maskaug (prototype arm) |
+|---|---|---|---|---|---|
+| F1 − F0 | patch mean (224 px) | +0.007 [-0.003, +0.018] | +0.003 [-0.023, +0.030] | +0.003 [-0.010, +0.016] | +0.003 [-0.057, +0.062] |
+| F2 − F1 | 4 flip views (224 px) | +0.018 [-0.009, +0.046] | +0.004 [-0.053, +0.062] | +0.010 [-0.022, +0.042] | -0.000 [-0.029, +0.029] |
+| F3 − F1 | coverage 57% → 75% (224 px) | -0.010 [-0.055, +0.035] | -0.012 [-0.053, +0.029] | -0.013 [-0.043, +0.016] | -0.009 [-0.058, +0.041] |
+| F5 − F3 | resolution 224 → 518 px (75% coverage) | +0.046 [+0.019, +0.073] | +0.046 [+0.009, +0.082] | +0.051 [+0.032, +0.071] | +0.035 [-0.023, +0.093] |
+| F5 − F4 | patch mean (518 px) | +0.001 [-0.016, +0.017] | +0.005 [-0.011, +0.020] | +0.003 [-0.019, +0.025] | -0.002 [-0.039, +0.035] |
+
+Recipe effects at F0 (balanced accuracy, vs R1; appendix):
+
+| Recipe | image-only | concat | attention (proposed) | attention_maskaug (prototype arm) |
+|---|---|---|---|---|
+| R2 − R1 | +0.003 [+0.001, +0.005] | -0.004 [-0.028, +0.020] | +0.005 [-0.016, +0.025] | +0.001 [-0.039, +0.042] |
+| R3 − R1 | +0.002 [-0.015, +0.020] | -0.003 [-0.023, +0.016] | -0.004 [-0.018, +0.010] | +0.001 [-0.025, +0.026] |
+| R4 − R1 | +0.004 [-0.004, +0.011] | +0.001 [-0.038, +0.040] | -0.000 [-0.026, +0.026] | -0.005 [-0.028, +0.017] |
+
+### Secondary: fusion with the improved pipeline (H1) and the prototype arm
+
+| Comparison | Balanced accuracy | Macro-F1 |
+|---|---|---|
+| p9_attention − p9_fusion_image | +0.010 [-0.017, +0.037] | +0.013 [-0.003, +0.028] |
+| p9_attention − p9_concat | -0.004 [-0.026, +0.017] | -0.009 [-0.026, +0.008] |
+| p9_attention_maskaug − p3_attention_maskaug | +0.030 [-0.036, +0.095] | +0.046 [-0.015, +0.108] |
+
+### A1. Operating points of the P3 attention members (fixed τ; descriptive; no selection)
+
+| τ | Balanced accuracy | Macro-F1 | Accuracy | Melanoma recall |
+|---|---|---|---|---|
+| -1.00 | 0.578 | 0.604 | 0.793 | 0.462 |
+| -0.50 | 0.611 | 0.612 | 0.784 | 0.531 |
+| -0.25 | 0.623 | 0.609 | 0.774 | 0.553 |
+| +0.00 | 0.631 | 0.602 | 0.764 | 0.575 |
+| +0.25 | 0.641 | 0.597 | 0.754 | 0.591 |
+| +0.50 | 0.647 | 0.588 | 0.741 | 0.606 |
+| +1.00 | 0.658 | 0.564 | 0.713 | 0.628 |
+
+### Appendix: every candidate's own outer-fold balanced accuracy (fixed order; descriptive)
+
+The best value in this table is optimistically biased (winner's curse) and is not a performance estimate; the P9 estimate is the Stage C procedure above.
+
+| Candidate | image-only | concat | attention (proposed) | attention_maskaug (prototype arm) |
+|---|---|---|---|---|
+| F0_R1 | 0.624 | 0.645 | 0.631 | 0.630 |
+| F0_R2 | 0.627 | 0.641 | 0.635 | 0.631 |
+| F0_R3 | 0.626 | 0.642 | 0.627 | 0.631 |
+| F0_R4 | 0.628 | 0.646 | 0.631 | 0.625 |
+| F1_R1 | 0.631 | 0.648 | 0.634 | 0.633 |
+| F1_R2 | 0.629 | 0.643 | 0.631 | 0.637 |
+| F1_R3 | 0.631 | 0.642 | 0.637 | 0.626 |
+| F1_R4 | 0.631 | 0.644 | 0.643 | 0.636 |
+| F2_R1 | 0.650 | 0.653 | 0.643 | 0.632 |
+| F2_R2 | 0.643 | 0.654 | 0.652 | 0.641 |
+| F2_R3 | 0.649 | 0.651 | 0.656 | 0.639 |
+| F2_R4 | 0.654 | 0.653 | 0.651 | 0.634 |
+| F3_R1 | 0.621 | 0.636 | 0.620 | 0.624 |
+| F3_R2 | 0.621 | 0.634 | 0.629 | 0.627 |
+| F3_R3 | 0.628 | 0.640 | 0.630 | 0.630 |
+| F3_R4 | 0.623 | 0.640 | 0.632 | 0.630 |
+| F4_R1 | 0.666 | 0.677 | 0.669 | 0.661 |
+| F4_R2 | 0.662 | 0.664 | 0.663 | 0.666 |
+| F4_R3 | 0.672 | 0.679 | 0.672 | 0.662 |
+| F4_R4 | 0.671 | 0.679 | 0.672 | 0.666 |
+| F5_R1 | 0.667 | 0.682 | 0.672 | 0.659 |
+| F5_R2 | 0.667 | 0.680 | 0.673 | 0.662 |
+| F5_R3 | 0.669 | 0.688 | 0.679 | 0.669 |
+| F5_R4 | 0.669 | 0.690 | 0.670 | 0.679 |
+
+### Stage D: the prototype (`artifacts/attention_maskaug_ensemble_p9/`)
+
+- **Configuration.** The pre-registered pooled rule chose F5_R4 for attention_maskaug: 518 px, CLS + patch mean, learning rate 3e-4, weight decay 1e-2, masking augmentation. Highest pooled inner scores: F5_R4 0.6897, F5_R3 0.6879, F5_R2 0.6831. These scores only rank candidates; they are not performance.
+- **Gate.** All 15 members reproduce their stored out-of-fold probabilities exactly (float32, largest difference 0.0), and the saved ensemble passed the reload round trip (`7868fb2`).
+- **Switching rule** (fixed in the plan):
+  - balanced accuracy +0.030 against P3 attention_maskaug (at least +0.02 required);
+  - macro-F1 +0.046 (must be positive);
+  - melanoma recall −0.009 (a fall of at most 0.02 allowed).
+
+  All three numeric conditions hold. The user accepted the slower reports on 2026-12-01 (quoted as about 2 min; measured at about 2.8 min), so the P9 ensemble is the prototype default. The P5 ensemble stays available with `--ensemble artifacts/attention_ensemble`.
+- **What the prototype may claim.** It quotes the Stage C development-CV estimate for this arm (balanced accuracy 0.660, macro-F1 0.639, single models) and states that no held-out estimate exists.
+  - The fixed configuration's own CV score is optimistic, because every fold served as an inner selection fold, so it is not quoted.
+  - The 15-member ensemble has no out-of-fold estimate.
+- **Cost.** A report takes about 2.8 min on this laptop (65 DINOv2 passes at 518 px plus one at 224 px), against about 50 s with the P5 ensemble (both measured from the gaps between consecutive demo reports; the plan's 2 min and 18 s assumed the probe speed).
+- **Demos** (`runs/prototype_demo_p9/`). These are the same development images and arguments as `runs/prototype_demo/`. They are in-sample, because 9 of the 15 members trained on each image.
+
+  | Case (true class mel) | P9 ensemble | P5 ensemble | Consistency check |
+  |---|---|---|---|
+  | ISIC_0026963 | bkl 0.495 (mel 0.478) | mel 0.571 | PASS (1.8e-08) |
+  | ISIC_0024400_unknown_recoded | mel 0.846 | mel 0.915 | PASS (8.4e-09) |
+  | ISIC_0024400_unknown_kept | mel 0.842 | mel 0.826 | PASS (8.4e-09) |
+
+  Both demo images are melanomas. The P9 ensemble narrowly calls ISIC_0026963 bkl, where the P5 ensemble called it mel. A single in-sample case shows nothing about performance; it illustrates that the two ensembles can disagree.
+- **Explanations.** The 518-px EigenCAM (37 × 37 patches) and occlusion (8 × 8 blocks of 64–65 px) were not re-tested for faithfulness. The P6 results apply to the 224-px P3 model only, and the report says so.
+
+### What can and cannot be concluded
+
+1. **The pre-registered decisions are both "inconclusive".**
+   - The tuned pipeline changed the proposed model (attention) by +0.044 in balanced accuracy (95% CI +0.002 to +0.085; Holm p = 0.089) and by +0.046 in macro-F1 (95% CI +0.028 to +0.064; Holm p = 0.004); the study could not confirm an improvement.
+   - The tuned pipeline changed concat by +0.034 in balanced accuracy (95% CI −0.032 to +0.099; Holm p = 0.230) and by +0.044 in macro-F1 (95% CI −0.011 to +0.099; Holm p = 0.090); the study could not confirm an improvement.
+   - The P5 test numbers remain the project's held-out result.
+   - The plan's power statement gave about a 38–98% chance of an "improvement" verdict for a true 4-point gain, assuming a fold-difference SD of 0.010–0.018. The observed balanced-accuracy fold-difference SD was larger (0.021 for attention, 0.032 for concat); for macro-F1 (attention) it was 0.009.
+2. **The gain comes mostly from the input resolution** (exploratory). Going from 224 px to 518 px at the same 75% coverage raised balanced accuracy by +0.035 to +0.051 across the arms.
+   - The patch mean, the flip views and the recipe each changed it by at most about 0.02.
+   - More coverage at 224 px slightly lowered it (−0.009 to −0.013). A possible reason, not tested: a larger crop at a fixed 224 px shows each lesion with fewer pixels.
+   - This fits P3b: the image side, not fusion, sets performance.
+3. **H1 is still not supported.** With the improved pipeline, attention − image-only is +0.010 in balanced accuracy, and attention − concat is −0.004.
+4. **The descriptive gains are broad.** For the proposed model:
+   - balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648, plain accuracy 0.764 → 0.787;
+   - macro AUROC 0.932 → 0.947, ECE 0.143 → 0.119;
+   - melanoma sensitivity at 0.80 specificity 0.735 → 0.770; every class's recall rose.
+   - The vidir_molemax melanomas remain mostly missed (recall 0.12 → 0.23, on 19 images).
+5. **Plain accuracy is not the target.** In A1 the highest plain accuracy (0.793, at τ = −1) costs balanced accuracy (0.578) and melanoma recall (0.462); τ = 0 is the balanced rule the models were trained for.
+6. **What P9 does not show:**
+   - It is development cross-validation of a selection procedure: the numbers are not comparable with the P5 test results and were never evaluated on held-out data.
+   - The gain for 15-member ensembles is not known. The 3-seed proxy gained about 0.03 to 0.04 in balanced accuracy.
+   - The changes are frozen-feature changes; fine-tuning stayed out of scope.
+7. **The prototype** is now the P9 ensemble (518 px, masking augmentation), with the caveats above. P5 remains the project's only held-out result.

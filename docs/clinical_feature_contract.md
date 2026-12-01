@@ -27,7 +27,7 @@ They are separate because in HAM10000 a recorded "unknown" is not neutral. It oc
 
 ## Fitting: which encoder each result uses
 
-- **Per fold.** Every cross-validation result (P2–P4, P7), every P5 test member and the saved ensemble use an encoder **refitted on the three training folds of each outer fold** (`src/training/cv.py`, `prepare_fold`). The five fold encoders of the proposed model are saved as `artifacts/attention_ensemble/clinical_fold{0..4}.json`.
+- **Per fold.** Every cross-validation result (P2–P4, P7, P9), every P5 test member and both saved ensembles use an encoder **refitted on the three training folds of each outer fold** (`src/training/cv.py`, `prepare_fold`). The five fold encoders are saved as `artifacts/attention_ensemble/clinical_fold{0..4}.json` (P5) and `artifacts/attention_maskaug_ensemble_p9/clinical_fold{0..4}.json` (P9).
   - Their training median is 50 years in every fold.
   - Their training mean is 51.4–51.9 years, and their SD 16.8–17.0 years.
 - **The v1 artifact.** `artifacts/preprocessing/clinical_preprocessor.json` and the `clinical_features_*.csv` files are the **v1 encoder**, fitted on the original training split only: median 50, mean 51.8, SD 16.9. They define the column order and the stored schema. No reported model uses their values for training.

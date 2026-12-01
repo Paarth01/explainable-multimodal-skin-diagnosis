@@ -18,3 +18,5 @@ They are supporting records only. Every reported number comes from the `results.
 | `p6_smoke2.log` | P6 structure-only smoke run of the amended runner (seed 0) | results.md, P6 amendment |
 
 Not copied, because the committed records already contain them: the P5 console output (`runs/p5_test/attempt_1/log.txt`; the working copy only added the shell's exit status) and the full P6 log (`runs/p6_xai/log.txt`, byte-identical).
+
+**P9 logs, written directly by their runners (not copied):** `p9_extract.log` (feature extraction), `p9_runs.log` (A0, factorial, analysis; it includes the lines of the experiment interrupted at about 05:01, re-run from the start) and `p9_stage_d.log` (the prototype ensemble's gate).

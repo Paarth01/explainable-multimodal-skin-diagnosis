@@ -34,6 +34,13 @@ Recorded 2026-11-28, at baseline commit `524658b`. This file records where the e
 - The centre crop keeps about 57% of each 600×450 image's area.
 - These embeddings must not be regenerated. New backbones get new files alongside them.
 
+## P9 multi-view DINOv2 features (2026-11-30)
+
+- **Extracted by** `scripts/extract_dinov2_multiview.py` at commit `bcf64f4`, with the same pinned revision and weights as above. Batch size 2, 4 threads, development images only (train + validation manifests, checked against `cv_folds.csv`).
+- **Files.** `data/processed/HAM10000/image_features/p9/`, committed in `d43e980`. Every features and index file's SHA-256 is in its manifest, along with the settings, versions and code hashes.
+- **Gate.** The 224-px original-view CLS reproduced the committed `dinov2_{train,validation}_embeddings.npy` exactly (largest difference 0.0 on all 8,005 rows).
+- **Kept locally only.** The raw arrays of the three flip views are gitignored. Their manifests and indexes are committed, and so is the mean of the four 224-px views (original + three flips), used by F2.
+
 ## CNN image features (P3b, 2026-11-28)
 
 | Item | ResNet-50 | EfficientNet-B0 |
