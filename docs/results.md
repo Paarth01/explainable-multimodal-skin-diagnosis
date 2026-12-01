@@ -2258,3 +2258,173 @@ Per-class recall CIs and the three confusion matrices are in `runs/p10_test/atte
 6. **The prototype default stays the P9 ensemble** (rule D2). Its test numbers above come from the comparison that kept it, on a test split used for the second time, so they are not a clean held-out estimate. Reports generated now show the P10 result (`caveats_for`, `src/explain/diagnose.py`); the committed demo reports in `runs/prototype_demo*/` predate P10, so their test caveats are superseded (the records are not edited).
 7. **Scope** (as P5): frozen features, CPU only; lesion-grouped, not patient-grouped, splits; one test split from the same distribution; no external validation.
 8. **Only the ensemble choice follows from P10** (rule D2). Any later change informed by these results is test-informed, must be labelled so, and cannot be evaluated on this test split.
+
+## P11 — Descriptive analyses on development data: plan (DRAFT 2026-12-01, awaiting the owner's approval; nothing has been run)
+
+**Status.**
+- Post-hoc and descriptive.
+- Development data, plus stored P5 test aggregates read by key for B0 items 2–3. The test split itself is never read, and nothing is re-evaluated on it.
+- Written and committed before any P11 code is written or run. It becomes binding when the owner approves it; any change after that is recorded as a dated amendment before the run.
+
+**Why.** On 2026-12-01 a whole-project audit made scratch computations on the committed development predictions, features and comparison records. These surfaced risks that no committed result covers:
+- melanoma recall in young patients;
+- subgroup gaps by sex, age and site;
+- how well the acquisition source can be decoded from the image features;
+- how large the minimum detectable effects are;
+- the development-to-test shift.
+
+Scratch numbers cannot be cited. P11 recomputes them from one committed script, so the README, data_card and prototype caveats can cite a committed record.
+
+**Preview disclosure.** Before this plan was written, the audit computed or examined the following (the ids are the audit's finding ids):
+- **G1:** for the P3 image-only, concat, gated, attention, attention_maskaug, attention_relmask and gated_relmask arms and for the P9 F5_R4 attention_maskaug arm:
+  - melanoma recall by age band, including < 30 and 30–39;
+  - the false-melanoma rate among non-melanomas under 30;
+  - paired lesion-bootstrap differences against image-only.
+- **G2:** balanced accuracy over classes with at least 10 images in the group, by sex and age band; melanoma recall and balanced accuracy by site.
+- **d1-1:** a 4-source probe on the 224-px CLS features, with the per-fold source mix, the balanced accuracy within nv, and molemax vs modern among nevi.
+- **d1-2:** fold-level spread and the correlation of fold scores across arms.
+- **d1-3:** cross-fold near-duplicate counts.
+- **d2-02:** minimum detectable effects, and whether "equivalent" was reachable.
+- **d2-06:** the count of P9 secondary tests.
+- **d2-07:** member-level test ECE beside development ECE.
+- **d1-5:** code reading only, on how the fixed-specificity threshold is set; nothing was computed.
+
+It also looked at stored test aggregates:
+- **P5:** member-level ECE, member-level arm ranks, and family-A CI half-widths.
+- **P10:** per-class contributions to C1 and C2, and C1's CI width. These are P10 values: a post-hoc second use of the test split, not a clean held-out estimate. P10 was inconclusive against P5, and +0.018 of its difference had already been seen in P5.
+
+The test-derived decomposition (d2-03) is not part of P11. The age bands below were therefore chosen knowing that the under-30 band shows a large gap. That band is not a confirmatory split, and nothing in P11 is a test.
+
+### Data
+
+**File access.** The script installs an open-file audit hook. It refuses any project data file not on the allow-list below, and any path containing "test" other than `runs/p5_test/attempt_1/results.json`, which is read by key only.
+
+All allowed paths are relative to the repository root:
+- **Development metadata and folds:** `data/processed/HAM10000/{train,validation}.csv`, `data/processed/HAM10000/cv_folds.csv`, `data/processed/HAM10000/cv_folds_manifest.json`.
+- **Clinical features**, if a loader opens them: `data/processed/HAM10000/clinical_features/clinical_features_{train,validation}.csv`, `data/processed/HAM10000/clinical_features/clinical_preprocessing_manifest.json`.
+- **224-px CLS features (F0):** `data/processed/HAM10000/image_features/dinov2_{train,validation}_{embeddings.npy,index.csv,manifest.json}`.
+- **518-px [CLS, patch mean] features (F5):** `data/processed/HAM10000/image_features/p9/dinov2mv_s518c518_orig_{train,validation}_{features.npy,index.csv,manifest.json}`.
+- **Out-of-fold predictions:**
+  - `runs/p3_fusion/{fusion_image,attention}/predictions.csv`
+  - `runs/p9_improvement/F5_R4/{fusion_image,attention_maskaug}/predictions.npz`
+- **Comparison records:**
+  - `runs/p3_fusion/comparisons.json`, `runs/p3b_backbones/comparisons.json`, `runs/p4_robustness/comparisons.json`, `runs/p7_age0/comparisons.json`, `runs/p9_improvement/analysis.json`
+  - `runs/p3_fusion/*/results.json`, `runs/p3b_backbones/*/*/results.json`
+- **Stored P5 aggregates, read by key:** `runs/p5_test/attempt_1/results.json`, for `per_arm[*].clean.member_level.balanced_accuracy.mean` only.
+
+### Arms and labels
+
+| Arm | What it is |
+|---|---|
+| P3 fusion_image | 224-px CLS, image-only, recipe R1 |
+| P3 attention | the pre-registered proposed model |
+| P9 F5_R4 fusion_image | 518 px, recipe R4: the like-for-like image-only comparator |
+| P9 F5_R4 attention_maskaug | the prototype arm's configuration |
+
+**F5_R4 label.** Every F5_R4 figure carries this label: "fixed configuration selected on these folds (P9 Stage D): optimistic and not a performance estimate (as in the P9 appendix); single members, not the 15-member ensemble; the arm's only development estimate remains the Stage C nested 0.660".
+
+**No overall F5_R4 score.** In line with P9's rule that this configuration's own CV score is never quoted, no all-images F5_R4 balanced accuracy or macro-F1 is reported. F5_R4 subgroup and calibration figures are shown beside F5_R4 fusion_image and read as contrasts.
+
+### Analyses
+
+**B0. Derived statistics.** No training, no new predictions.
+
+1. **Minimum detectable effect at 80% power** for each pre-registered primary CV comparison:
+   - Scope: P3 (m = 3), P3b (m = 2), P4 (m = 3, per state), P7 (m = 3) and P9 (m = 2), per metric.
+   - Formula: MDE80 = δ80(df = 4, α) × sqrt(1/5 + n_test/n_train) × SD_d, with:
+     - SD_d = SD (ddof = 1) of the 5 fold-level differences from the committed records;
+     - n_test/n_train = 1/3; the per-record ratio is printed as a check;
+     - δ80 = the noncentrality giving 80% power for a two-sided t-test with df = 4, at α = 0.05 and at Holm's first step, α = 0.05/m.
+   - Also reported: whether "equivalent" (both CIs within ±0.02) was reachable at the observed SD_d.
+   - Secondaries are not included.
+2. **Context for the development-to-test shift**, for each CV arm in P3 and P3b:
+   - the spread of fold-level balanced accuracy (max fold − mean; fold SDs with ddof = 1);
+   - the Pearson correlation of fold scores across arms;
+   - beside these, where the arm was one of the 12 P5 arms, the member-level test − CV difference: the stored P5 member-level mean minus the CV mean from the same arm's `results.json`.
+   - Label: "stored P5 test aggregates, first use of the test split; nothing re-evaluated".
+3. **Rank of attention_maskaug among the 12 P5 arms at member level**, from the stored P5 aggregates.
+   - Same label as item 2.
+   - Any sentence that uses this rank about the P9 ensemble or P10 also carries the P10 label: a post-hoc second use of the test split, not a clean held-out estimate, inconclusive against P5, +0.018 already seen in P5.
+
+**B1. Subgroups and errors.** For each arm, from out-of-fold predictions, seeds 0–2.
+
+*Groups:*
+- **Age band:** < 30, 30–39, 40–49, 50–59, 60–69, ≥ 70, missing. Age 0 is kept as recorded, in < 30, as in P3. The number of age-0 images in each band is printed.
+- **Sex:** female, male, unknown.
+- **Site:** all 15 recorded values, "unknown" included.
+- **Source:** 4 values.
+- **Diagnosis type** (`dx_type`). It is confounded with class: follow_up is all nv, confocal all bkl, and every melanoma is histo. So for dx_type only recall per (dx_type, class) with counts and the confusion breakdown are reported. Metrics for absent classes are n/a. This is not a label-quality estimate.
+
+*Per group:*
+- the number of images and lesions;
+- per-class recall, with counts;
+- melanoma recall and melanoma specificity (one-vs-rest);
+- the false-melanoma rate among non-melanomas;
+- balanced accuracy over the classes with at least 10 images in the group. This is labelled non-standard and the class list is printed. The list is fixed from the full group, not recomputed per resample.
+
+*Estimation:*
+- **Point estimates:** the mean over the 3 seeds.
+- **Intervals:** 95% percentile intervals from a lesion bootstrap within each group (B = 2,000, numpy seed 20261201). Each group's lesions are resampled with replacement, and the metric is recomputed per seed and averaged.
+  - A lesion that spans two groups contributes only its in-group images.
+  - A listed class absent from a replicate is dropped from that replicate's average, and the number of such replicates is reported.
+- **Paired differences:** against the same-resolution image-only arm (attention − P3 fusion_image; F5_R4 attention_maskaug − F5_R4 fusion_image), on the same resamples. Intervals only, no p values.
+- **Confusion matrices:** development out-of-fold, summed over seeds.
+- **Implementation:** all macro and per-class metrics use the explicit 7-class label list (`labels=0..6`).
+
+**B2. Source probe.**
+- **Probe:** in the committed lesion-grouped folds, `StandardScaler` + `LogisticRegression(C=0.1, class_weight="balanced", max_iter=3000)` is fitted on the 4 folds other than k and predicts fold k. The target is the 4-source label (`dataset`). It is run on F0 and on F5: 10 fits.
+- **Scoring:** balanced accuracy over all images, within nv only, and among nevi from vidir_molemax and vidir_modern. The subsets are scored from the same 4-source predictions: balanced accuracy over the true sources present, with a prediction of any other source counted as an error.
+- **The 19 vidir_molemax melanoma images:** for each image, p(vidir_molemax) from both probes is listed beside each arm's out-of-fold p(nv), per seed and as the 3-seed mean. This is descriptive.
+- **Wording rule:** "decodable" is never written as "used by the models".
+
+**B3-lite. Calibration of single members** (development out-of-fold, per seed, for the four arms).
+- Top-label ECE, with 15 equal-width bins of the top-class probability, as in `src/evaluation/metrics.py`.
+- Class-wise one-vs-rest ECE for each class, melanoma included, with 15 equal-width bins of p(class) over all images.
+- Brier score.
+- Reliability-diagram data per bin (mean confidence, accuracy, count) and figures.
+- The same for the 3-seed average within each fold, labelled "3-member average, not the 15-member ensemble".
+- No recalibration is fitted, because no model will use one.
+
+### Outputs and code
+
+**Outputs:** `runs/p11_dev_analyses/`, containing:
+- `results.json`, with every analysis above;
+- tables as CSV;
+- PIL figures: reliability diagrams, recall by age band, a source-probe summary;
+- `log.txt`.
+
+Records store repository-relative paths only, plus the commit hash of HEAD.
+
+**Code:** `scripts/run_p11.py`. It:
+- refuses to overwrite its output;
+- refuses on a dirty tree;
+- enforces the allow-list with the audit hook;
+- fixes all seeds.
+
+One unit test checks the metric helpers on synthetic data, including a group with an absent class and the within-group bootstrap.
+
+### Process
+1. Owner approval of this plan, then commit the approved plan.
+2. Write the code; adversarial code review.
+3. Commit the reviewed code. Optionally tag it `p11-approved` (local).
+4. Run once; commit the raw record unchanged.
+5. Write-up:
+   - a P11 section here;
+   - README Limitations items: the young-patient melanoma trade-off, subgroups, the source probe, power and the shift;
+   - data_card.md's "not tested" replaced;
+   - a prototype caveat for young patients.
+6. Skeptic audit of numbers and claims; commit.
+
+Estimated compute: a few minutes on CPU. Everything reads committed predictions and features; B2 fits 10 logistic probes.
+
+### What will and will not be claimed
+- **Everything is descriptive, post-hoc and exploratory.** It rests on development data and single members. There are no hypothesis tests and no Holm correction.
+- **Small groups** are reported with their counts and intervals. For example, the under-30 melanomas come from about 10 lesions.
+- **The young-patient result** leads to caveat text only: in the README, the prototype report and the final report. This is fixed now. No model change, threshold or remedy will be chosen from these data, and any later change would be labelled exploratory.
+- **Test data.** Nothing is computed on the test split. B0 items 2–3 read stored P5 aggregates by key and carry the labels above.
+
+### Not included
+- **Not included:** temperature scaling, selective prediction, leave-one-source-out training, external validation, and the uncorrected-test counts (d2-06). The last can be cited directly from the committed records' keys.
+- **The 518-px faithfulness re-test (B5)** is excluded unless the viva demo shows the P9 ensemble's 518-px explanations.
+  - If it does, B5 is added by dated amendment before the P11 run, as the approved audit plan specifies. It would use the P6 design on the same 49 development images, with its run time measured in a dry run. If the maps fail, the result is reported as "not shown to be faithful".
+  - Otherwise the report keeps the 518-px maps labelled "not re-tested".
