@@ -1,6 +1,6 @@
 # P10 — Second test-set evaluation: the P9 prototype ensemble (protocol)
 
-**Status: DRAFT v2 (2026-12-01).** It has been reviewed (3 lenses with skeptics; every confirmed finding applied) and awaits the project owner's approval. No P10 code exists. No 518-px test feature, P9 test prediction or P9 test metric has been computed.
+**Status: APPROVED by the project owner on 2026-12-01** (v2, after review by 3 lenses with skeptics; every confirmed finding applied). D2 was approved as written in §8: only a "worse" C1 reverts the default, and the melanoma guard was not added. The code is next (§7 step 3). No 518-px test feature, P9 test prediction or P9 test metric has been computed. Test images are touched only after the `p10-approved` tag and the owner's final go-ahead.
 
 ## 0. Why this exists, and what it costs
 
@@ -232,8 +232,8 @@ The P9 artifact folder, including `manifest.json`, is not edited; `diagnose.py` 
 ## 9. Decisions for the project owner
 
 - **D1:** a second, pre-registered test use. Chosen 2026-12-01.
-- **D2:** the default rule in §8, approved before the `p10-approved` tag. Alternative: the owner may instead keep P9's melanoma-recall guard, which reverts the default if M_P9's test melanoma recall is more than 0.02 below M_P5's (point estimate).
-- **D3:** no third use of the test split, enforced by the runner.
+- **D2:** the default rule in §8. **Approved 2026-12-01 as written.** The alternative, keeping P9's melanoma-recall guard (revert if M_P9's test melanoma recall is more than 0.02 below M_P5's), was offered and not chosen.
+- **D3:** no third use of the test split, enforced by the runner. **Approved 2026-12-01** with the protocol.
 
 ## 10. Cost
 
