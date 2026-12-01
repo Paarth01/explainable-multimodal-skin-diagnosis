@@ -37,6 +37,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | P9 improvement study (post-hoc, development CV) | Both pre-registered decisions inconclusive; estimated changes of +0.034 to +0.046 (balanced accuracy and macro-F1, attention and concat), mainly from 518-px input (exploratory) | Proposed model: balanced accuracy 0.631 → 0.674, macro-F1 0.602 → 0.648; not held-out tested (P10 tested only the attention_maskaug prototype ensemble) | P9 |
 | P10 second test-set evaluation (post-hoc, second use of the test split) | Inconclusive: the test could not show which prototype ensemble is better | P9 − P5 ensemble: balanced accuracy +0.026 [−0.008, +0.060], macro-F1 +0.015 [−0.020, +0.049]; +0.018 of the balanced-accuracy difference was already known from P5 | P10 |
 | P11 descriptive analyses (post-hoc, development data) | Done: power of the CV design, subgroups, source probe, single-member calibration | "Equivalent" was out of reach in every pre-registered CV comparison; under 30, the two attention-fusion arms analysed detect fewer melanomas than image-only (0.22 against 0.60 at 224 px; 21 images from 10 lesions; single members; band chosen after the audit's preview), with fewer false alarms; the source is decodable from the image features (balanced accuracy 0.95) | P11 |
+| P12 combined frozen backbones (post-hoc, development CV) | Both pre-registered decisions inconclusive | E1, early fusion (one head on concatenated F5 + EfficientNet-B0 features vs F5_R4): +0.007 balanced accuracy [−0.033, +0.047]; E2, late fusion (F5_R4 averaged with the stored EfficientNet-B0 member vs averaged with a second F5_R4 seed): −0.010 [−0.034, +0.015]; no gain shown | P12 |
 | The prototype's default recoding of "unknown" (post-hoc) | For the P5 ensemble: removes the "unknown ⇒ nv" lean but also lowers accuracy and bkl recall on the natural development records. On test (P10, 48 affected images) it changed neither prototype ensemble's balanced accuracy or macro-F1 by more than 0.001 | Out-of-fold on development (P8 addendum); descriptive on test (P10, second use of the test split) | P8 addendum; P10 |
 
 ## Figures and tables index
@@ -65,6 +66,7 @@ Added on 2026-11-29 as an index for the final report. Each row points to the sec
 | Improvement study: feature sets, recipes, nested selection, operating points, the P9 prototype | P9 |
 | Second test-set evaluation: the P9 vs the P5 prototype ensemble | P10 |
 | Power of the CV design; subgroups by age, sex, site and source; source probe; single-member calibration | P11 |
+| Combining DINOv2 with EfficientNet-B0 features (early and late fusion) | P12 |
 
 ## Protocol (applies to every experiment)
 
@@ -2701,3 +2703,73 @@ Records store repository-relative paths only, plus HEAD's commit hash.
 - weighted late fusion;
 - a recipe- or resolution-matched EfficientNet member for E2;
 - a noise-dimension control for E1's capacity.
+
+## P12 — Combined frozen backbones: results (`runs/p12_combined_backbones/`; code `2a930dc`; raw record `ef3ecd4`)
+
+**Status.** Post-hoc; development cross-validation only; not a held-out result. The plan above was approved and committed before any P12 code. The prototype is not changed.
+
+### Run record
+- `python scripts/run_p12.py` ran once (2026-12-01) at commit `2a930dc` on a clean tree, in 418 s (`log.txt`). There was no dry run.
+- **Environment checks passed:** library versions match `requirements.lock`, the whole tree was clean, and the training code is unchanged since `40f5979`.
+- **Gates** (`gate.json`):
+  - G1: the EfficientNet-B0 embeddings match their manifests and the P3b record.
+  - G2: the stored P3b predictions come from commit `c33ee96` (clean tree, the current folds, seeds 0–2, 15 runs) and are aligned image by image with the F5_R4 file.
+  - G0: F5_R4 image-only, rebuilt through the P12 code, reproduced the stored P9 predictions exactly in all 15 (seed, fold) cells (maximum difference 0.0).
+- **Departures from the plan:** none. The code review's 9 confirmed issues were fixed before the code commit (`2a930dc`).
+
+### Pre-registered decisions (Holm across the 2 primaries within each metric; intersection–union rule; SESOI 0.02)
+
+| Comparison | Balanced accuracy | Macro-F1 | Decision |
+|---|---|---|---|
+| E1: image-only head on [F5, EfficientNet-B0] − F5_R4 image-only | +0.007 [−0.033, +0.047], Holm p = 0.67 | +0.009 [−0.030, +0.049], Holm p = 1.00 | **inconclusive** |
+| E2: mean of F5_R4 and the stored EfficientNet-B0 member − mean of two F5_R4 seeds | −0.010 [−0.034, +0.015], Holm p = 0.67 | −0.006 [−0.042, +0.030], Holm p = 1.00 | **inconclusive** |
+
+**Notes to the table:**
+- **Fold signs.** E1's fold-level balanced-accuracy differences are mixed: 3 positive and 2 negative (−0.014 to +0.032). E2's are 2 positive and 3 negative.
+- **Equivalence** was not reached: every CI is wider than ±0.02.
+- **Source:** `comparisons.json`.
+
+**Labels:**
+- **E1** adds inputs and parameters: 369,287 against 205,447 for the F5_R4 head (1.8×, all in the first layer; `log.txt`). It cannot separate added information from added capacity or dimension.
+- **E2's EfficientNet-B0 member** is not matched to F5_R4 on resolution, coverage, recipe or calibration, and it is much weaker on its own (P3b). E2 therefore tests "adding the stored EfficientNet-B0 member" against "adding another F5 seed", not the backbone alone. With equal weights and a weaker member, "worse" was a plausible outcome.
+- **F5/R4** was selected on these folds for attention_maskaug (P9 Stage D) and carried over to image-only. The differences may be slightly conservative for the combination (size unknown). Arm levels are optimistic and are kept in `results.json` only.
+
+### Secondary (descriptive, uncorrected; no p values or intervals)
+
+The mean over seeds of per-seed differences, each over all 8,005 out-of-fold predictions (`results.json` "secondary"):
+
+| | Accuracy | Melanoma recall | Top-label ECE | Macro-AUROC | Melanoma recall under 30 (21 images) | Melanoma recall, vidir_molemax (19 images) |
+|---|---|---|---|---|---|---|
+| E1 − F5_R4 | +0.015 | −0.039 | +0.003 | −0.002 | −0.063 | −0.035 |
+| E2 mix − control | +0.001 | −0.038 | −0.055 | −0.003 | −0.127 | −0.018 |
+
+**Per-class recall differences** (the plan's fixed 7-class table):
+
+| | akiec | bcc | bkl | df | mel | nv | vasc |
+|---|---|---|---|---|---|---|---|
+| E1 − F5_R4 | +0.056 | +0.015 | +0.009 | +0.000 | −0.039 | +0.024 | −0.018 |
+| E2 mix − control | +0.056 | −0.001 | −0.001 | −0.070 | −0.038 | +0.008 | −0.021 |
+
+**Notes:**
+- **akiec** was named in the plan as previewed: EfficientNet-B0's akiec F1 was at least DINOv2's in P8 §A.
+- **Under 30.** The band was chosen knowing the audit's preview (P11); it is not confirmatory, and it rests on 21 images.
+- **E2's lower ECE** comes from averaging with a different model, not from recalibration.
+- **Melanoma recall**, a pre-specified secondary, was about 4 points lower with both combinations (903 melanoma images; descriptive, uncorrected, no intervals).
+
+### What can and cannot be concluded
+
+**Can:**
+- **No gain was shown.** Neither concatenating the EfficientNet-B0 features (E1) nor averaging in the stored EfficientNet-B0 member (E2, against a second F5 seed) showed an improvement in development CV. The point estimates are within about ±1 point on both primary metrics.
+- **These two combinations did not give a clear gain.** E1's intervals cannot exclude gains of up to about 5 points. E2's balanced-accuracy interval excludes gains above about 1.5 points (macro-F1: up to about 3) for adding the stored EfficientNet-B0 member instead of a second F5 seed. That is not equivalence under the rule, and it says nothing about the backbone alone. Neither can exclude losses of about 3–4 points.
+
+**Cannot:**
+- that EfficientNet-B0 features carry no useful information (E1 confounds information with capacity and dimension; E2 with resolution, coverage, recipe, calibration and member strength);
+- anything on the test split;
+- anything about the prototype ensemble.
+
+**Next.** Not tested here:
+- fine-tuning, which needs a GPU and is out of the project's CPU-only scope (synopsis_errata C6);
+- more training data;
+- a larger frozen backbone (e.g. DINOv2 ViT-L/14, a P9 "possible follow-up").
+
+Whether any of them would help is unknown; each would need its own pre-registered plan.

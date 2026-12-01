@@ -91,7 +91,8 @@ See [docs/synopsis_errata.md](docs/synopsis_errata.md).
 - melanoma sensitivity at fixed specificity (the threshold is set on the evaluated fold, so it is a ranking summary, not an operating point);
 - case studies that combine image and metadata explanations;
 - the prototype's recoding of "unknown" on natural records, and melanomas imaged in two sources (P8 addendum);
-- P11 (post-hoc, development data): what the CV design could detect, subgroups by age, sex, site and source, a source probe and single-member calibration (`runs/p11_dev_analyses/`).
+- P11 (post-hoc, development data): what the CV design could detect, subgroups by age, sex, site and source, a source probe and single-member calibration (`runs/p11_dev_analyses/`);
+- P12 (post-hoc, development CV): combining DINOv2 with EfficientNet-B0 (concatenated features, or averaging with the stored EfficientNet-B0 member) did not show a gain. Both pre-registered decisions were inconclusive: a gain of a few points can be neither confirmed nor excluded (`runs/p12_combined_backbones/`).
 
 docs/results.md opens with a summary of every synopsis objective and an index of figures and tables.
 
