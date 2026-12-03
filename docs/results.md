@@ -2774,11 +2774,11 @@ The mean over seeds of per-seed differences, each over all 8,005 out-of-fold pre
 
 Whether any of them would help is unknown; each would need its own pre-registered plan.
 
-## P13 — Larger frozen backbone (DINOv2 ViT-L/14 at 224 px): plan (DRAFT 2026-12-02, awaiting the owner's approval; nothing has been downloaded or run)
+## P13 — Larger frozen backbone (DINOv2 ViT-L/14 at 224 px): plan (approved by the owner on 2026-12-04, including the download; committed before any P13 code was written or run)
 
 **Status.**
 - Post-hoc, on development data only. No test-split file or test image is read.
-- Written before any P13 code. It becomes binding when the owner approves it, and that approval also covers the one download named below. Any change after that is recorded as a dated amendment before the run.
+- Written before any P13 code. The owner approved it on 2026-12-04 ("Approve plan and download"), with the draft text unchanged, including the one download named below. It is now binding; any change is recorded as a dated amendment before the run.
 - Revised once, after an adversarial plan review (9 confirmed points), before submission.
 
 **Question.** With the head, training recipe, resolution and crop held fixed, do frozen DINOv2 **ViT-L/14** features improve 7-class balanced accuracy and macro-F1 over frozen DINOv2 **ViT-B/14** features of the same geometry?
