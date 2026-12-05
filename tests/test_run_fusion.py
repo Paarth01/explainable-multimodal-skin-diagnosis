@@ -2,8 +2,6 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 SPEC = importlib.util.spec_from_file_location("run_fusion", Path(__file__).resolve().parents[1] / "scripts" / "run_fusion.py")
 run_fusion = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(run_fusion)

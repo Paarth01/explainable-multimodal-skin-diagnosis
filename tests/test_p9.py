@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from src.baselines.image_baseline import CLASSES
 from src.data.p9_features import load_feature_matrix
 from src.training.cv import run_cv
 from src.training.p9 import (CANDIDATES, adjust, candidate_name, mel_sensitivity_at_specificity, select_per_fold,

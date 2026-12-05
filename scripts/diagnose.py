@@ -33,7 +33,7 @@ import torch
 from PIL import Image, ImageDraw, ImageFont
 
 from src.baselines.image_baseline import CLASSES
-from src.explain.diagnose import (PLAYERS, caveats_for, explain_case, image_features, missing_label, pipeline_for,
+from src.explain.diagnose import (caveats_for, explain_case, image_features, missing_label, pipeline_for,
                                   prepare_metadata)
 from src.explain.xai import GRID, dino_tokens, load_dinov2, occlude, overlay
 from src.models.ensemble import Ensemble
